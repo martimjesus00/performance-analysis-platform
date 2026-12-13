@@ -1,8 +1,10 @@
 """Phases and moments of the game for events and tracking frames.
 
 * phase: offensive (organised attack), transition (defence-to-attack, first seconds after a
-  recovery), set_piece (corners, free kicks of any kind, penalties: provisional rule A until
-  D-007 option B is implemented).
+  recovery), set_piece (inside a set-piece situation of pap.model.set_pieces: the confidential
+  definition when installed, otherwise provisional rule A - corners, free kicks of any kind and
+  penalties, whole possession); the confidential rules can also give some restarts a phase of their
+  own (pap.model.set_pieces.own_phases).
 * moment: build_up / progression / finishing, from the third where the ball is.
 * channel (3) and lane (5): vertical corridors used to describe routes.
 """
@@ -15,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from pap import config
+from pap.model import set_pieces
 from pap.model.match import MatchData, wyscout_to_team_m
 
 MOMENTS = ("build_up", "progression", "finishing")
@@ -125,7 +128,8 @@ def possession_phases(md: MatchData) -> pd.DataFrame:
     tags = set(config.get("phases", "set_piece_possession_tags"))
     trans_types = set(config.get("phases", "transition_start_types"))
     transition_s = float(config.get("phases", "transition_s"))
-    key = f"possession_phases:{transition_s}:{sorted(set_piece_types)}:{sorted(tags)}:{sorted(trans_types)}"
+    mode = set_pieces.mode_of(md)
+    key = f"possession_phases:{mode}:{transition_s}:{sorted(set_piece_types)}:{sorted(tags)}:{sorted(trans_types)}"
     if key in md.cache:
         return md.cache[key]
     ev = md.events
@@ -151,9 +155,17 @@ def possession_phases(md: MatchData) -> pd.DataFrame:
     table["start_type"] = [_start_type(t, f) for t, f in zip(types, first["type"])]
     table.loc[lone, "start_type"] = "goal_kick"
     table["start_d"] = wyscout_to_team_m(first["x"].astype(float), first["y"].astype(float))[0]
-    is_sp = table["start_type"].isin(set_piece_types) | types.map(lambda t: bool(t & tags))
     is_tr = types.map(lambda t: bool(t & trans_types))
-    table["origin"] = np.where(is_sp, "set_piece", np.where(is_tr, "transition", "open_play"))
+    if mode == "confidential":
+        # set pieces come from the situations (time windows); the rules may give restarts a phase of their own
+        origin = np.where(is_tr, "transition", "open_play").astype(object)
+        for restart, label in set_pieces.own_phases(md).items():
+            own = ((table["start_type"] == restart) | types.map(lambda t, r=restart: r in t)).to_numpy(dtype=bool)
+            origin = np.where(own, label, origin)
+        table["origin"] = origin
+    else:
+        is_sp = table["start_type"].isin(set_piece_types) | types.map(lambda t: bool(t & tags))
+        table["origin"] = np.where(is_sp, "set_piece", np.where(is_tr, "transition", "open_play"))
     table["transition_end_s"] = np.where(
         table["origin"] == "transition", table["start_video_s"] + transition_s, table["start_video_s"]
     )
@@ -173,9 +185,13 @@ def _rows(table: pd.DataFrame, keys: np.ndarray) -> np.ndarray:
     return pos
 
 
-def phase_at(table: pd.DataFrame, possession_key, video_s) -> np.ndarray:
-    """Phase of possession `possession_key` at `video_s` (vectorised): 'set_piece', 'transition' or
-    'offensive'; None when the key is unknown or missing, or for an untimed transition."""
+def phase_at(table: pd.DataFrame, possession_key, video_s, windows: Optional[np.ndarray] = None) -> np.ndarray:
+    """Phase of possession `possession_key` at `video_s` (vectorised): 'set_piece', 'transition',
+    'offensive' or a phase of its own named by the confidential rules (set_pieces.own_phases); None
+    when the key is unknown or missing, or for an untimed transition.
+
+    `windows` ([start, end) video times of set-piece situations, see pap.model.set_pieces.windows)
+    turns every known instant inside a situation into 'set_piece', whoever has the ball."""
     keys = np.asarray(possession_key, dtype=float)
     t = np.asarray(video_s, dtype=float)
     pos = _rows(table, keys)
@@ -188,9 +204,14 @@ def phase_at(table: pd.DataFrame, possession_key, video_s) -> np.ndarray:
     t_end = np.where(found, table["transition_end_s"].to_numpy(dtype=float)[take], np.nan)
     transition = origin == "transition"
     timed = np.isfinite(t) & np.isfinite(t_end)
+    own = ~np.isin(origin, ["set_piece", "transition", "open_play", ""])
     phase = np.where(
-        origin == "set_piece", "set_piece", np.where(transition & timed & (t < t_end), "transition", "offensive")
+        origin == "set_piece",
+        "set_piece",
+        np.where(own, origin, np.where(transition & timed & (t < t_end), "transition", "offensive")),
     )
+    if windows is not None:
+        phase = np.where(set_pieces.in_windows(windows, t), "set_piece", phase)
     ok = found & ~(transition & ~timed)
     out[ok] = phase[ok]
     return out
@@ -228,7 +249,7 @@ def annotate_events(md: MatchData) -> pd.DataFrame:
     ev["poss_start_s"] = starts
     ev["poss_start_type"] = ev["possession_key"].map(table["start_type"])
     ev["t_in_poss"] = ev["video_s"] - starts  # video clock (D-008)
-    ev["phase"] = phase_at(table, ev["possession_key"].to_numpy(), ev["video_s"].to_numpy())
+    ev["phase"] = phase_at(table, ev["possession_key"].to_numpy(), ev["video_s"].to_numpy(), set_pieces.windows(md))
     ev["in_possession"] = ev["team_id"] == ev["possession_team_id"]
     ev["static_build_up"] = (ev["poss_start_type"] == "goal_kick") | (ev["type"] == "goal_kick")
     return ev
@@ -258,7 +279,7 @@ def frame_phase(md: MatchData, team_id: int, frames: pd.DataFrame) -> pd.Series:
     annotate_events(md)
     table = possession_phases(md)
     keys = frames["possession_id"].to_numpy(dtype=float)
-    phase = phase_at(table, keys, frames["video_s"].to_numpy())
+    phase = phase_at(table, keys, frames["video_s"].to_numpy(), set_pieces.windows(md))
     known = pd.notna(phase)
     team = possession_team(table, keys)
     in_play = frames["in_play"].to_numpy().astype(bool)

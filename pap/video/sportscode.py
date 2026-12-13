@@ -14,6 +14,12 @@ from xml.etree import ElementTree as ET
 
 from pap import config
 
+# Sportscode's XML import aligns the first instance with the start of the timeline ("Start"
+# alignment). An anchor instance at 0 s keeps every other instance at its own video time.
+ANCHOR_CODE = "Video start"
+ANCHOR_END_S = 1.0
+ANCHOR_COLOUR = (120, 120, 120)
+
 DEFAULT_COLOURS = [(220, 40, 40), (40, 110, 220), (40, 160, 80), (230, 160, 20), (140, 60, 180), (90, 90, 90)]
 
 
@@ -62,8 +68,17 @@ def span(
     return round(start, 3), round(end, 3)
 
 
-def to_xml(instances: Sequence[Instance], colours: Optional[Dict[str, tuple]] = None) -> ET.ElementTree:
-    """Build the Sportscode XML tree (ALL_INSTANCES + ROWS), instances sorted by start time."""
+def to_xml(
+    instances: Sequence[Instance], colours: Optional[Dict[str, tuple]] = None, anchor: bool = True
+) -> ET.ElementTree:
+    """Build the Sportscode XML tree (ALL_INSTANCES + ROWS), instances sorted by start time.
+
+    With `anchor` (default) an instance `ANCHOR_CODE` at 0 s is added, so that Sportscode's import
+    keeps the instances at their video times."""
+    instances = list(instances)
+    if anchor:
+        instances.append(Instance(0.0, ANCHOR_END_S, ANCHOR_CODE, {}))
+        colours = {**(colours or {}), ANCHOR_CODE: ANCHOR_COLOUR}
     root = ET.Element("file")
     all_inst = ET.SubElement(root, "ALL_INSTANCES")
     for i, inst in enumerate(sorted(instances, key=lambda x: (x.start, x.code)), start=1):
@@ -89,22 +104,27 @@ def to_xml(instances: Sequence[Instance], colours: Optional[Dict[str, tuple]] = 
     return ET.ElementTree(root)
 
 
-def write_xml(instances: Iterable[Instance], path: Path, colours: Optional[Dict[str, tuple]] = None) -> Path:
+def write_xml(
+    instances: Iterable[Instance], path: Path, colours: Optional[Dict[str, tuple]] = None, anchor: bool = True
+) -> Path:
     """Write the timeline; refuses to write inside data/raw (raw data is immutable)."""
     path = Path(path)
     if "data/raw" in path.resolve().as_posix():
         raise ValueError("timelines are outputs: write them under outputs/ or data/processed/")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tree = to_xml(list(instances), colours)
+    tree = to_xml(list(instances), colours, anchor=anchor)
     ET.indent(tree, space="  ")  # Python >= 3.9
     tree.write(path, encoding="utf-8", xml_declaration=True)
     return path
 
 
-def read_xml(path: Path) -> List[Instance]:
-    """Parse a Sportscode XML back into instances (used by tests and for round trips)."""
+def read_xml(path: Path, include_anchor: bool = False) -> List[Instance]:
+    """Parse a Sportscode XML back into instances (used by tests and for round trips); the anchor
+    instance is left out unless `include_anchor`."""
     out = []
     for node in ET.parse(path).getroot().iter("instance"):
+        if node.findtext("code", "") == ANCHOR_CODE and not include_anchor:
+            continue
         labels = {lab.findtext("group", ""): lab.findtext("text", "") for lab in node.findall("label")}
         out.append(
             Instance(float(node.findtext("start")), float(node.findtext("end")), node.findtext("code", ""), labels)

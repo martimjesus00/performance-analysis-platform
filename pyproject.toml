@@ -3,7 +3,7 @@
 
 [tool.pytest.ini_options]
 addopts = "-q --tb=short -p no:cacheprovider"
-testpaths = ["tests"]
+testpaths = ["tests", "private/tests"]  # private/ exists only where the confidential rules are installed
 markers = [
     "slow: loads the full tracking file (several seconds)",
     "hooks: Claude Code hook scripts",

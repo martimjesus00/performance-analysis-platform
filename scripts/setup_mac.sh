@@ -32,6 +32,7 @@ if [ ! -x .venv/bin/python ]; then
 fi
 .venv/bin/python -m pip install --quiet --upgrade pip
 .venv/bin/python -m pip install --quiet -r requirements.txt -r requirements-dev.txt || { echo "ERROR: pip install failed"; exit 1; }
+[ -d .git ] && .venv/bin/python scripts/git_guard.py install
 echo "== Installed"
 .venv/bin/python -c 'import sys, numpy, pandas, pyarrow; print("python", sys.version.split()[0], "| numpy", numpy.__version__, "| pandas", pandas.__version__, "| pyarrow", pyarrow.__version__)'
 .venv/bin/python -m pip show clickhouse-connect python-dotenv pytest ruff 2>/dev/null | grep -E "^(Name|Version)" | paste - -

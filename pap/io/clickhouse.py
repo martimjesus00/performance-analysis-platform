@@ -125,6 +125,13 @@ def resolve_columns(available: Iterable[str]) -> Dict[str, Optional[str]]:
     return out
 
 
+def _flag(v) -> Optional[bool]:
+    """True/False from a bool or 0/1 value; None when missing (as in the Wyscout file loader)."""
+    if v is None or v is pd.NA or (isinstance(v, float) and np.isnan(v)):
+        return None
+    return bool(v)
+
+
 def map_events(raw: pd.DataFrame, match_id: int) -> pd.DataFrame:
     """Map a raw ClickHouse events frame onto EVENT_COLUMNS."""
     cols = resolve_columns(raw.columns)
@@ -161,6 +168,8 @@ def map_events(raw: pd.DataFrame, match_id: int) -> pd.DataFrame:
         df[c] = df[c].map(lambda v: list(v) if isinstance(v, (list, tuple, np.ndarray)) else [])
     for c in ("yellow_card", "red_card"):
         df[c] = df[c].fillna(False).astype(bool)
+    for c in ("pass_accurate", "shot_goal", "duel_kept"):  # bool or 0/1 in the store -> True/False/None
+        df[c] = df[c].map(_flag).astype(object)
     num = [
         "x",
         "y",

@@ -14,6 +14,7 @@ from pap import config
 from pap.io.manifest import find_manifest, resolve
 from pap.model.match import MatchData
 from pap.model.phases import annotate_events
+from pap.model.set_pieces import resolve_mode
 
 
 def local_match_dir(match_id: int) -> Path:
@@ -55,12 +56,15 @@ def load_match(
     tracking_path: Optional[str] = None,
     video_path: Optional[str] = None,
     video_offset_s: Optional[float] = None,
+    set_piece_rules: Optional[str] = None,
 ) -> MatchData:
     """Load events (+ tracking + video reference) for one match.
 
     source="files": Wyscout JSON from the manifest's events.path (or `path`).
     source="clickhouse": events from a ClickHouse event store (credentials, database and tables in .env).
     `video_offset_s` overrides the manifest offset (seconds; file time = video_s - offset).
+    `set_piece_rules`: 'auto' (default: confidential rules when installed), 'provisional' or
+    'confidential' (see pap.model.set_pieces).
     """
     if source == "files":
         from pap.io.wyscout_files import load_match as load_files
@@ -96,5 +100,6 @@ def load_match(
             md.video_offset_s = float(video_meta.get("offset_s", 0.0))
             if video_meta.get("offset_status", "unverified") == "unverified":
                 md.notes.append("Video offset unverified: clip timings may be shifted.")
+    md.set_piece_rules = resolve_mode(set_piece_rules)
     annotate_events(md)
     return md

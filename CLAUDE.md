@@ -35,12 +35,13 @@ Details in `docs/ARCHITECTURE.md` (deliberately not imported, to save context; r
 ## Core invariants (never break)
 1. **One coordinate system.** Team frame in metres: depth `d` 0–105 from the analysed team's own goal line, width `w` 0–68 from its attacking-left touchline. Wyscout `x,y` → `d = 1.05x`, `w = 0.68y`. Raw tracking is converted only through `TrackingData.team_frame`.
 2. **One clock.** Wyscout `videoTimestamp` (s) = tracking `videoTimeMs`/1000 = match video time + manifest `offset_s`.
-3. **Every analytical threshold lives in `config/settings.json`**, validated by `pap/config.py`. No magic numbers, no inline defaults.
+3. **Every analytical threshold lives in `config/settings.json`**, validated by `pap/config.py`. No magic numbers, no inline defaults. Only exception: the confidential set-piece thresholds, which stay in `private/`.
 4. **Reports are in clear, professional English.**
 5. **Reports describe observed behaviour.** No invented intentions and no game plans or "how to beat them" sections.
-6. **Set-piece panels follow the approved scope**: corners only in panels; free kicks and throw-ins are video-only. Set-piece phase criteria: docs/DECISIONS.md D-007, option B approved but not implemented; until then rule A applies (every possession that starts from a corner, any free kick or a penalty is excluded as a whole).
+6. **Set-piece panels follow the approved scope**: corners only in panels; free kicks and throw-ins are video-only. Set pieces follow the confidential definition (D-011) when installed, otherwise provisional rule A.
 7. **Never run unrestricted `SELECT *` on large ClickHouse tables** (tracking, events): always filter by `match_id`, name columns, `LIMIT`.
-8. **Raw data is immutable.** `data/raw/**`, `*.parquet`, `*.mp4` are read-only; derived data goes to `data/processed/`, outputs to `outputs/`.
+8. **The set-piece definition is confidential.** Its rules and thresholds live only in `private/` (git-ignored). Never copy them into versioned files, docs, commit messages, issues or public reports; call it only "the confidential set-piece definition". The same applies to private skills in `.claude/skills/local-*/` (licensed reference material).
+9. **Raw data is immutable.** `data/raw/**`, `*.parquet`, `*.mp4` are read-only; derived data goes to `data/processed/`, outputs to `outputs/`.
 
 ## Coding standards
 - Python ≥ 3.9 (Intel Mac). `from __future__ import annotations` in every module. Standard scientific stack only (numpy, pandas, pyarrow).

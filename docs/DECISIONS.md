@@ -2,9 +2,9 @@
 
 Status: **proposed** (awaiting the user) · **approved** · **implemented** · **rejected**. Football-interpretation decisions are never implemented in production code before approval. Each entry: context, options, decision, consequences.
 
-## Approved, not yet implemented
+## Superseded
 
-### D-007 Set-piece phases: first phase, second phase, open play — **approved: option B** (2026-12-12), implementation pending (Phase 1)
+### D-007 Set-piece phases: first phase, second phase, open play — **superseded by D-011** (2026-12-13)
 **Context.** Today a whole Wyscout possession that starts from a corner, free kick or penalty is labelled `set_piece` and excluded from the organised offensive phase (provisional rule inherited from Part 1). Reference match (5828004, ball-in-play possession time at 5 Hz):
 
 | | Spain | Argentina |
@@ -27,9 +27,12 @@ The 62 set-piece possessions last a median 11.5 s; 27 % last more than 20 s; 620
 - **C. Tracking-based reset.** Second phase ends when the attacking team's shape returns to open-play organisation (e.g. its last line drops behind a depth, attackers leave the box). Closer to the coaching idea of "reorganised", but depends on broadcast tracking where ~63 % of positions are estimated and on extra thresholds.
 - **D. Provider classification.** Use the provider's own set-piece tables in a ClickHouse event store where available. Consistent with Wyscout, but definitions are external and not available for file-only matches.
 
-**Decision (2026-12-12):** option B as written. Until it is implemented the provisional rule A stays: every possession that starts from a corner, any free kick or a penalty is excluded as a whole, and reports must state it.
+**Decision (2026-12-12):** option B as written. **Superseded on 2026-12-13, before implementation:** the owner adopted a confidential set-piece definition (D-011). Rule A remains the public fallback.
 
 ## Implemented or in progress
+
+### D-011 Set pieces follow a confidential definition — **implemented** (2026-12-13)
+The owner's set-piece definition (what counts, when a set piece starts and when it stops) is confidential and is not part of this repository. It lives in `private/` on the owner's machine (git-ignored, with its own tests and the text of the definition) and `pap.model.set_pieces` uses it whenever it is installed. Without it, the provisional rule A applies: every possession that starts from a corner, any free kick or a penalty is excluded as a whole. The public test suite pins rule A, so this repository's results never depend on a private file. With the confidential rules, set pieces are time windows on the video clock: every event and tracking frame inside one, of either team, is in phase `set_piece`; the private rules can give some restarts a phase of their own; restarts that do not qualify belong to the organised offensive phase. Reports must name the rules in use (`set_pieces.rules_name`). Exception to "every threshold in `config/settings.json`": the confidential thresholds stay in the private module. Safeguards: `private/` is in `.gitignore`; the PreToolUse hook refuses forced `git add`/`git stage`, `git update-index --add` and skipping the git hooks; `scripts/git_guard.py install` adds git hooks that refuse commits and pushes containing never-versioned paths or protected terms (listed privately); and a public test fails if anything under `private/` is tracked.
 
 ### D-004 Raw licensed data in the private git history — **implemented: new public history** (2026-12-13)
 The first private commits contained the raw licensed data files of the reference match. Options were (a) keep the history and never publish, or (b) remove the files from the history. The owner decided to publish the repository on GitHub, so the public repository starts from a new single-commit history of a cleaned tree; the previous history is kept only as a local archive on the owner's computer and is never pushed. Before that, the tree was cleaned for publication: database and table names of the ClickHouse source moved to `.env` (notes about one deployment live in the git-ignored `.claude/skills/local-*/`), club-specific references were removed, and the methodology was rewritten as the author's own operational definitions. Raw data cannot re-enter commits (D-003).
@@ -61,5 +64,6 @@ Final score = goals + own goals from events, excluding penalty shoot-out kicks (
 ## Open technical notes
 - **Structure prototype** (`pap/analysis/structure.py`): over-segments lines (e.g. `GK-2-1-3-2-2`); calibration of the line penalty is Phase 1 work, after P1–P4.
 - **ClickHouse column aliases** are unverified against the live schema (needs credentials).
+- **Sportscode import**: Sportscode aligns the first instance of an imported XML with the start of the timeline, so every XML written by `pap/video/sportscode.py` starts with a `Video start` instance at 0 s; it keeps the other instances at their video times.
 - **ClickHouse query guard** (`.claude/hooks/pre_tool_guard.py`): large-table fragments are matched anywhere in the query text (fails closed). Known gaps to close: table functions such as `merge()`, a `match_id` filter compared with a column instead of a value, `*` in forms other than `SELECT *` (`DISTINCT *`, `t.*`), and a LIMIT that does not cap the result (`LIMIT n BY`, or a LIMIT only inside a subquery). The database account must be read-only regardless.
 - **Rate of structure frames** (P1–P4 final review, 2026-12-13): `structure_in_frames` and `structure_sensitivity` assume their frames are rows of `context_frames` (rate `view_hz(md)`); every caller does so. If a caller ever needs frames at another rate, add an explicit `hz` parameter rather than inferring the rate from frame spacing.

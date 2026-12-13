@@ -1,11 +1,9 @@
 {
   "updated": "2026-12-13",
   "phase": "Phase 1 - offensive phase",
-  "stage": "Stage 4 complete (P1-P4 validated after independent review); repository prepared for public release (D-004); Stage 5 (Phase 1) not started",
-  "current_task": "Next, once the owner starts Phase 1: implement D-007 option B (set-piece scope and phases), then calibrate the line partition of structures",
-  "awaiting_approval": [
-    "Start of Phase 1 (Stage 5): D-007 option B implementation, then structures"
-  ],
+  "stage": "Stage 5 (Phase 1) in progress: 1.1 set-piece situations done",
+  "current_task": "Owner's video check of the set-piece situations of the reference match; next: calibrate the line partition of structures",
+  "awaiting_approval": [],
   "fixes": {
     "P1": {
       "title": "Player availability (phantom player after the red card)",
@@ -78,6 +76,11 @@
       "status": "implemented",
       "evidence": "P2 tests; METHODOLOGY section 4",
       "phase": 1
+    },
+    "set_pieces": {
+      "status": "implemented",
+      "evidence": "tests/test_set_pieces.py (public interface, rule A); confidential rules tested privately",
+      "phase": 1
     }
   },
   "data": {
@@ -98,7 +101,8 @@
     "tests": "tests/test_structure_rate.py"
   },
   "decisions": {
-    "D-007": "approved 2026-12-12: option B, not yet implemented",
+    "D-007": "superseded by D-011 (2026-12-13)",
+    "D-011": "confidential set-piece definition in private/ (git-ignored), public fallback rule A",
     "D-004": "2026-12-13: new public history; old history archived locally"
   }
 }

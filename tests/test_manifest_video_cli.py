@@ -121,7 +121,10 @@ def test_xml_round_trip_and_escaping(tmp_path):
     assert [(i.start, i.code) for i in back] == [(5.0, "Argentina corner"), (20.0, "Spain shot")]
     assert back[1].labels == {"Player": "Ferrán Torres", "Note": "a < b & c"}
     text = out.read_text(encoding="utf-8")
-    assert "<ROWS>" in text and text.count("<row>") == 2 and "&amp;" in text
+    assert "<ROWS>" in text and text.count("<row>") == 3 and "&amp;" in text
+    first = sc.read_xml(out, include_anchor=True)[0]
+    assert (first.start, first.code) == (0.0, sc.ANCHOR_CODE)  # keeps video times on Sportscode import
+    assert len(sc.read_xml(sc.write_xml(inst, tmp_path / "plain.xml", anchor=False), include_anchor=True)) == 2
 
 
 def test_xml_refuses_raw_folder():

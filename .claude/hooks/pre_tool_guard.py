@@ -16,6 +16,7 @@ Decisions
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import sys
@@ -43,6 +44,10 @@ DESTRUCTIVE_PATTERNS = [
     (re.compile(r"\bgit\s+filter-(branch|repo)\b"), "history rewrite"),
 ]
 CLICKHOUSE_CLI_RE = re.compile(r"\bclickhouse(-client|\s+client)\b")
+GIT_GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+SHELL_SEPARATORS = {";", "&&", "||", "|", "&", "(", ")"}
+SHELL_WRAPPERS = {"sh", "bash", "zsh", "dash"}
+GIT_HOOKS_FILES_RE = re.compile(r"\.git/(hooks|config)\b")
 MEDIA_TOOL_RE = re.compile(r"\bffmpeg\b")
 PROTECTED_DIR_RE = re.compile(r"(^|/)data/(raw|video)/")
 SQL_FORBIDDEN_RE = re.compile(
@@ -98,6 +103,112 @@ def media_tool_writes_protected(cmd: str) -> bool:
         if PROTECTED_DIR_RE.search(tok) and (i == 0 or tokens[i - 1] != "-i"):
             return True
     return False
+
+
+def _tokens(cmd: str) -> list:
+    lexer = shlex.shlex(cmd.replace("`", " ; "), posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        return list(lexer)
+    except ValueError:
+        return cmd.split()
+
+
+def nested_commands(cmd: str, depth: int = 0) -> list:
+    """The command plus the command strings it runs through sh/bash/zsh -c or eval (two levels)."""
+    out = [cmd]
+    if depth >= 2:
+        return out
+    tokens = _tokens(cmd)
+    for i, tok in enumerate(tokens):
+        base = os.path.basename(tok)
+        if base in SHELL_WRAPPERS:
+            j = i + 1
+            while j < len(tokens) and tokens[j].startswith("-") and not re.fullmatch(r"-[a-z]*c[a-z]*", tokens[j]):
+                j += 1  # other shell options (-e, --norc, ...) before -c
+            if j + 1 < len(tokens) and re.fullmatch(r"-[a-z]*c[a-z]*", tokens[j]):
+                out += nested_commands(tokens[j + 1], depth + 1)
+        elif base == "eval":
+            j = i + 1
+            while j < len(tokens) and tokens[j] not in SHELL_SEPARATORS:
+                j += 1
+            out += nested_commands(" ".join(tokens[i + 1 : j]), depth + 1)
+    return out
+
+
+def git_invocations(cmd: str) -> list:
+    """(subcommand, arguments, global options) of every git call in a shell command."""
+    tokens = _tokens(cmd)
+    calls, i = [], 0
+    while i < len(tokens):
+        if os.path.basename(tokens[i]) != "git":
+            i += 1
+            continue
+        j, options = i + 1, []
+        while j < len(tokens) and tokens[j].startswith("-") and tokens[j] not in SHELL_SEPARATORS:
+            name, eq, value = (
+                tokens[j].partition("=") if tokens[j].startswith("--") else (tokens[j][:2], "", tokens[j][2:])
+            )
+            if name in GIT_GLOBAL_WITH_VALUE and not eq and not value and j + 1 < len(tokens):
+                options.append((name, tokens[j + 1]))
+                j += 2
+            else:
+                options.append((name, value))  # -ccore.x=y, --config-env=core.x=VAR
+                j += 1
+        k = j + 1
+        while k < len(tokens) and tokens[k] not in SHELL_SEPARATORS:
+            k += 1
+        if j < len(tokens):
+            calls.append((tokens[j], tokens[j + 1 : k], options))
+        i = k
+    return calls
+
+
+def _short_flags(args: list) -> str:
+    """Letters of the short options before '--' (e.g. '-fA' -> 'fA'); quoted values are skipped."""
+    out = []
+    for a in args:
+        if a == "--":
+            break
+        if a.startswith("-") and not a.startswith("--") and not any(c.isspace() for c in a):
+            out.append(a[1:])
+    return "".join(out)
+
+
+def _long_option(args: list, full: str, shortest: int) -> bool:
+    """True when an argument is `full` or an abbreviation git accepts (at least `shortest` chars)."""
+    for a in args:
+        if a == "--":
+            break
+        name = a.split("=", 1)[0]
+        if a.startswith("--") and len(name) >= shortest and full.startswith(name):
+            return True
+    return False
+
+
+def _sets_hooks_or_alias(key: str) -> bool:
+    return key.lower().startswith(("core.hookspath", "alias."))
+
+
+def git_rule_broken(cmd: str) -> str:
+    """Reason to deny a git call that could version ignored files or switch off the git hooks, else ''."""
+    for command in nested_commands(cmd):
+        for sub, args, options in git_invocations(command):
+            if any(opt in ("-c", "--config-env") and _sets_hooks_or_alias(value) for opt, value in options):
+                return "setting git hooks or aliases inline (-c) is blocked: the git hooks guard private and licensed material"
+            if sub == "config":
+                keys = [i for i, a in enumerate(args) if _sets_hooks_or_alias(a)]
+                if any(i + 1 < len(args) and not args[i + 1].startswith("-") for i in keys):
+                    return "changing core.hooksPath or git aliases is blocked: the git hooks guard private and licensed material"
+            if sub in ("add", "stage") and (_long_option(args, "--force", 3) or "f" in _short_flags(args)):
+                return "forced 'git add' is blocked: ignored files (private/, .claude/skills/local-*/, data) hold confidential, licensed or raw material and are never versioned; ask the owner if a forced add is really needed"
+            if sub == "update-index" and "--add" in args:
+                return "'git update-index --add' is blocked: it can version ignored files"
+            if sub in ("commit", "push", "merge", "rebase", "cherry-pick", "am") and (
+                _long_option(args, "--no-verify", 6) or (sub == "commit" and "n" in _short_flags(args))
+            ):
+                return "skipping the git hooks (--no-verify) is blocked: they stop private and licensed material from being versioned"
+    return ""
 
 
 def strip_sql(sql: str) -> str:
@@ -167,6 +278,11 @@ def main() -> None:
             deny("raw data and media files are read-only; write derived files to data/processed/")
         if MEDIA_TOOL_RE.search(cmd) and media_tool_writes_protected(cmd):
             deny("ffmpeg may read data/raw or data/video only as an input (-i); write to outputs/ or data/processed/")
+        reason = git_rule_broken(cmd)
+        if reason:
+            deny(reason)
+        if GIT_HOOKS_FILES_RE.search(cmd) and MUTATING_RE.search(cmd):
+            deny("git hooks and .git/config are protected: they guard private and licensed material")
         if CLICKHOUSE_CLI_RE.search(cmd):
             ask("direct ClickHouse client call; prefer the read-only MCP tool or pap.io.clickhouse")
         for pattern, label in DESTRUCTIVE_PATTERNS:

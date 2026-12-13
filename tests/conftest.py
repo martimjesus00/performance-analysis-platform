@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -5,6 +6,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+# The public suite never depends on the confidential set-piece rules (private/, git-ignored).
+os.environ["PAP_SET_PIECE_RULES"] = "provisional"
 
 FINAL_ID = 5828004
 SPAIN, ARGENTINA = 1598, 12274

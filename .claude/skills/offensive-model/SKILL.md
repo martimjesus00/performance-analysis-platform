@@ -14,7 +14,7 @@ Authoritative operational definitions: [METHODOLOGY](docs/METHODOLOGY.md). Open 
 ## Key distinctions
 - **Structure ≠ formation.** Structure = the observed lines of the team in that moment (`GK-3-1-3-3`, `GK+2-…` when the goalkeeper joins the first line); formation = the Wyscout nominal one. Always show both, labelled.
 - **Static vs dynamic build-up**: from a goal kick or from open play. The short or long start is decided by the first forward pass of the build-up.
-- **Set pieces**: D-007 option B is approved but **not yet implemented** (corners, penalties, direct free kicks and free kicks into the box or in the attacking third would be set pieces; other free kicks would be restarts inside the offensive phase). Until it is implemented, rule A applies: every possession that starts from a corner, any free kick or a penalty is excluded as a whole.
+- **Set pieces**: the owner's confidential definition (D-011, `private/`) when installed: every instant inside one of its situations is set-piece play for both teams; some restarts may have a phase of their own. Otherwise rule A: every possession that starts from a corner, any free kick or a penalty is excluded as a whole. Never quote the confidential rules.
 
 ## Measuring rules of thumb
 - Events give the **who/what/where** of on-ball actions; tracking gives **shape and off-ball positions** (with the observed vs estimated flag); video confirms.

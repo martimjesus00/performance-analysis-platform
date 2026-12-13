@@ -17,7 +17,8 @@ Author: Martim Jesus, football data analyst.
 | P2 Observed vs estimated tracking positions: coverage, confidence and sensitivity of every structure | done, independently reviewed |
 | P3 One possession-level phase table shared by events and tracking frames | done, independently reviewed |
 | P4 Strictly validated configuration: every threshold in `config/settings.json`, no hidden defaults | done, independently reviewed |
-| Phase 1, offensive phase: set-piece scope (D-007), line partition calibration, build-up, progression and finishing analyses, report | next |
+| Phase 1.1 Set-piece situations: a confidential set-piece definition when installed (kept outside this repository), otherwise a public provisional rule | done |
+| Phase 1, offensive phase: line partition calibration, build-up, progression and finishing analyses, report | next |
 
 Live status: `project_status.json`. Decisions and their approval: `docs/DECISIONS.md`.
 
@@ -33,11 +34,14 @@ expected files (names, sizes, sha256); with a licensed copy in place,
 `python -m pap.cli manifest-check 5828004 --hash` verifies it. Without the data, the tests
 that need the reference match are skipped and the rest run.
 
+The set-piece definition the author works with is confidential and is not included either.
+Without it the platform uses a public provisional rule (see `docs/DECISIONS.md`, D-011).
+
 ## Quick start
 
 macOS:
 ```bash
-bash scripts/setup_mac.sh   # creates .venv, installs the requirements, checks the setup, runs the tests
+bash scripts/setup_mac.sh   # creates .venv, installs the requirements and the git hooks, checks the setup, runs the tests
 ```
 Any system with Python 3.9 or newer:
 ```bash

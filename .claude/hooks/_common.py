@@ -20,6 +20,7 @@ FINGERPRINT_GLOBS = (
     "scripts/**/*.py",
     "config/settings.json",
     ".claude/hooks/*.py",
+    "private/**/*.py",  # confidential set-piece rules and their tests (git-ignored)
 )
 STATE_FILE = Path(".claude") / "state" / "validation.json"
 

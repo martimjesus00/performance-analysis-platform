@@ -136,10 +136,16 @@ class MatchData:
     video_offset_s: float = 0.0
     physical: Optional[pd.DataFrame] = None
     notes: List[str] = field(default_factory=list)
+    # Set-piece rules for this match: 'provisional' or 'confidential' (resolved from 'auto' when the
+    # match is loaded; see pap.model.set_pieces).
+    set_piece_rules: str = "auto"
     # Explicit, documented caches of derived tables (availability, frame views, team positions).
     # Keys name the producer and its parameters. Cached tables are shared: treat them as read-only.
     # Call md.cache.clear() after replacing events, formations or players (attach_tracking does it).
     cache: Dict[str, Any] = field(default_factory=dict, repr=False)
+    # Set-piece mode fixed on first use by pap.model.set_pieces.mode_of. Kept outside `cache` so that
+    # clearing the caches cannot let the rules change under already-annotated events.
+    _set_piece_mode: Optional[str] = field(default=None, init=False, repr=False, compare=False)
 
     # ------------------------------------------------------------------ helpers
     def team_name(self, team_id: int) -> str:

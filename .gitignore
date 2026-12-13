@@ -12,6 +12,8 @@ __pycache__/
 !.env.example
 .claude/settings.local.json
 .claude/skills/local-*/
+# Confidential set-piece definition and its tests (owner's machine only; see pap/model/set_pieces.py)
+private/
 .claude/state/
 CLAUDE.local.md
 
