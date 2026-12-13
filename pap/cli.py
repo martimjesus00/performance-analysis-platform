@@ -161,7 +161,64 @@ def cmd_tactical(args) -> int:
     md = load_match(args.match_id, tracking=True)
     team_id = md.team_id_by_name(args.team) if not str(args.team).isdigit() else int(args.team)
     out = Path(args.out) if args.out else config.OUTPUT_DIR / f"{md.match_id}_{team_id}_tactical_{args.at:g}.png"
-    print(draw(md, team_id, args.at, out, image=Path(args.image) if args.image else None))
+    try:
+        print(draw(md, team_id, args.at, out, image=Path(args.image) if args.image else None))
+    except ValueError as e:
+        print(e)
+        return 1
+    return 0
+
+
+def cmd_broadcast(args) -> int:
+    """Formation lines drawn on the broadcast frame, calibrated from landmarks picked on it."""
+    import json
+
+    import numpy as np
+    from PIL import Image
+
+    from pap.video import camera
+    from pap.video.broadcast import draw, estimate_offset, extract_frame
+
+    if args.list_landmarks:
+        for name, (x, y) in camera.landmarks().items():
+            print(f"{name:24s} X={x:7.2f}  Y={y:6.2f}")
+        return 0
+    if args.match_id is None or args.team is None or args.at is None:
+        print("broadcast needs <match_id> --team --at (or --list-landmarks)")
+        return 2
+    from pap.io.load import load_match
+
+    md = load_match(args.match_id, tracking=True)
+    team_id = md.team_id_by_name(args.team) if not str(args.team).isdigit() else int(args.team)
+    stem = f"{md.match_id}_{team_id}_broadcast_{args.at:g}"
+    out = Path(args.out) if args.out else config.OUTPUT_DIR / f"{stem}.png"
+    image = Path(args.image) if args.image else None
+    if image is None:
+        if not md.video_path:
+            print("no video for this match: pass --image with the frame")
+            return 2
+        image = extract_frame(Path(md.video_path), args.at, out.with_name(f"{stem}_frame.jpg"))
+    rgb = np.asarray(Image.open(image).convert("RGB"))
+    if args.calibration:
+        cal = camera.Calibration.load(Path(args.calibration))
+    else:
+        if not args.landmarks:
+            print("give --landmarks (JSON: name or 'X,Y' -> [u, v]) or --calibration; see --list-landmarks")
+            return 2
+        text = Path(args.landmarks).read_text() if Path(args.landmarks).is_file() else args.landmarks
+        try:
+            cal = camera.calibrate(rgb, {k: tuple(v) for k, v in json.loads(text).items()}, file_s=args.at)
+        except camera.CalibrationError as e:
+            print(f"calibration refused: {e}")
+            return 1
+        print(cal.save(out.with_name(f"{stem}_calibration.json")))
+    if args.check_sync:
+        print(json.dumps(estimate_offset(md, cal, rgb, args.at)))
+    try:
+        print(draw(md, team_id, args.at, image, cal, out, offset_s=args.offset))
+    except ValueError as e:
+        print(e)
+        return 1
     return 0
 
 
@@ -237,6 +294,21 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--image", help="broadcast image of that instant, shown beside the pitch")
     t.add_argument("--out", help="output PNG path (default outputs/<match>_<team>_tactical_<at>.png)")
     t.set_defaults(func=cmd_tactical)
+
+    b = sub.add_parser("broadcast", help="formation lines drawn on the broadcast frame at one video-file time, as PNG")
+    b.add_argument("match_id", type=int, nargs="?")
+    b.add_argument("--team", help="team name or id")
+    b.add_argument("--at", type=float, help="time in the video file (s), as shown by the video player")
+    b.add_argument("--image", help="the frame at that time (default: extracted from the match video with ffmpeg)")
+    b.add_argument("--landmarks", help="JSON (or a JSON file): landmark name or 'X,Y' -> [u, v] pixel in the frame")
+    b.add_argument("--calibration", help="a calibration JSON saved by an earlier run, instead of --landmarks")
+    b.add_argument(
+        "--offset", type=float, help="video offset (s): tracking time = file time + offset (default: manifest)"
+    )
+    b.add_argument("--check-sync", action="store_true", help="also estimate the offset from the players in the frame")
+    b.add_argument("--list-landmarks", action="store_true", help="print the landmark names and their pitch coordinates")
+    b.add_argument("--out", help="output PNG path (default outputs/<match>_<team>_broadcast_<at>.png)")
+    b.set_defaults(func=cmd_broadcast)
     return p
 
 

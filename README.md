@@ -19,7 +19,8 @@ Author: Martim Jesus, football data analyst.
 | P4 Strictly validated configuration: every threshold in `config/settings.json`, no hidden defaults | done, independently reviewed |
 | Phase 1.1 Set-piece situations: a confidential set-piece definition when installed (kept outside this repository), otherwise a public provisional rule | done |
 | Phase 1.2–1.3 Formations frame by frame (EFPI templates plus in-possession structures) and tactical view with the lines linked | done, reviewed |
-| Phase 1.4 Lines drawn on the broadcast image (camera calibration) | research |
+| Phase 1.4 Lines drawn on the broadcast image: semi-automatic calibration from picked landmarks | done, review pending |
+| Phase 1.4 Automatic calibration of every frame | awaiting the owner's choice of tool |
 | Phase 1, offensive phase: build-up, progression and finishing analyses, report | next |
 
 Live status: `project_status.json`. Decisions and their approval: `docs/DECISIONS.md`.
