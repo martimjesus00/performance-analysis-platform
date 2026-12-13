@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(.venv/bin/python -m pytest *)",
+      "Bash(.venv/bin/python -m pap.cli *)",
+      "Bash(.venv/bin/python scripts/validate.py *)",
+      "Bash(.venv/bin/python scripts/check_claude_config.py *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)"
+    ],
+    "ask": [
+      "Bash(rm *)",
+      "Bash(git push *)",
+      "Bash(git reset *)",
+      "Bash(git clean *)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(!.env.example)",
+      "Edit(/data/raw/**)",
+      "Edit(**/*.parquet)",
+      "Edit(**/*.mp4)",
+      "Edit(**/*.mov)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|mcp__clickhouse__.*",
+        "hooks": [
+          {"type": "command", "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run.sh\" pre_tool_guard.py", "timeout": 15}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {"type": "command", "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run.sh\" post_tool_check.py", "timeout": 150}
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {"type": "command", "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run.sh\" session_start.py", "timeout": 20}
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {"type": "command", "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run.sh\" stop_guard.py", "timeout": 30}
+        ]
+      }
+    ]
+  }
+}

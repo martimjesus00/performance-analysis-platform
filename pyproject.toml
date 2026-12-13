@@ -1,0 +1,19 @@
+# Tool configuration only. Dependencies are installed from requirements*.txt
+# by scripts/setup_mac.sh into the project's .venv.
+
+[tool.pytest.ini_options]
+addopts = "-q --tb=short -p no:cacheprovider"
+testpaths = ["tests"]
+markers = [
+    "slow: loads the full tracking file (several seconds)",
+    "hooks: Claude Code hook scripts",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+extend-exclude = ["data", "outputs"]
+
+[tool.ruff.lint]
+# Critical errors only: syntax, undefined names, unused imports/variables, mutable defaults.
+select = ["E9", "F63", "F7", "F82", "F401", "F841", "B006"]

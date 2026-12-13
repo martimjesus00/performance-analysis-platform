@@ -1,0 +1,228 @@
+"""Compact command-line interface used by the skills and subagents.
+
+Every command prints one line of JSON (small enough to read in a terminal or an LLM context)
+and never prints raw tables.
+
+    python -m pap.cli audit 5828004 [--no-tracking]
+    python -m pap.cli manifest-check 5828004 [--hash]
+    python -m pap.cli clips 5828004 --team Spain --type shot [--period 2E] [--out outputs/x.xml]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import List, Optional
+
+import numpy as np
+
+from pap import config
+
+
+def _dump(obj) -> None:
+    print(json.dumps(obj, separators=(",", ":"), default=_json_default))
+
+
+def _json_default(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return None if np.isnan(o) else round(float(o), 4)
+    if isinstance(o, (np.bool_,)):
+        return bool(o)
+    if isinstance(o, Path):
+        return str(o)
+    return str(o)
+
+
+def _manifest_summary(match_id: int, hashes: bool = False) -> dict:
+    from pap.io.manifest import ManifestError, find_manifest, verify
+
+    try:
+        m = find_manifest(match_id)
+    except ManifestError as exc:
+        return {"present": True, "valid": False, "error": str(exc)}
+    if m is None:
+        return {"present": False}
+    rows = verify(m, hashes=hashes)
+    out = {
+        "present": True,
+        "valid": True,
+        "files": len(rows),
+        "missing": [r["role"] for r in rows if not r["exists"]],
+        "size_mismatch": [r["role"] for r in rows if r["size_ok"] is False],
+        "offset_s": (m.get("video") or {}).get("offset_s"),
+        "offset_status": (m.get("video") or {}).get("offset_status"),
+    }
+    if hashes:
+        out["hash_mismatch"] = [r["role"] for r in rows if r["hash_ok"] is False]
+        out["hash_checked"] = sum(r["hash_ok"] is not None for r in rows)
+    return out
+
+
+def cmd_manifest_check(args) -> int:
+    summary = _manifest_summary(args.match_id, hashes=args.hash)
+    _dump({"match_id": args.match_id, "manifest": summary})
+    bad = (
+        not summary.get("present")
+        or not summary.get("valid")
+        or summary.get("size_mismatch")
+        or summary.get("hash_mismatch")
+    )
+    return 1 if bad else 0
+
+
+def _events_summary(md) -> dict:
+    from pap.model.match import PERIOD_ORDER
+
+    ev = md.events
+    periods = [p for p in PERIOD_ORDER if p in set(ev["period"].dropna())]
+    monotonic = {p: bool(g["video_s"].dropna().is_monotonic_increasing) for p, g in ev.groupby("period")}
+    reds = ev[ev["red_card"].fillna(False).astype(bool)] if "red_card" in ev else ev.iloc[0:0]
+    return {
+        "n": int(len(ev)),
+        "periods": periods,
+        "teams": {str(t): info.get("name") for t, info in md.teams.items()},
+        "score_final": {info.get("name"): info.get("score_total") for info in md.teams.values()},
+        "score_regular_time": {info.get("name"): info.get("score") for info in md.teams.values()},
+        "video_s_monotonic_by_period": monotonic,
+        "video_s_missing": int(ev["video_s"].isna().sum()),
+        "red_cards": [
+            {"team": int(r.team_id), "player": r.player_name, "period": r.period, "video_s": round(float(r.video_s), 3)}
+            for r in reds.itertuples()
+        ],
+    }
+
+
+def _players_on_pitch(md, pl, fr):
+    from pap.model import availability
+
+    t = pl["frame"].map(fr.set_index("frame")["video_s"]).to_numpy()
+    return pl[availability.on_pitch_mask(md, pl["team_id"].to_numpy(), pl["player_id"].to_numpy(), t)]
+
+
+def _tracking_summary(md) -> dict:
+    td = md.tracking
+    if td is None:
+        return {"present": False}
+    fr, pl = td.frames, td.players
+    out = {
+        "present": True,
+        "frames": int(len(fr)),
+        "fps": td.fps,
+        "periods": {
+            p: [round(float(g.video_s.min()), 2), round(float(g.video_s.max()), 2)]
+            for p, g in fr.groupby("period", sort=False)
+        },
+        "ball_present_share": round(float(fr["ball_X"].notna().mean()), 3),
+        "estimated_share_by_team": {
+            str(t): round(float(1 - g["visible"].mean()), 3)
+            for t, g in _players_on_pitch(md, pl, fr).groupby("team_id")
+        },
+        "unmapped_jersey_share": round(float(pl["player_id"].isna().mean()), 4),
+        "l2r": {p: int(t) for p, t in td.l2r.items()},
+        "directions_file": {p: int(t) for p, t in (md.directions or {}).items()},
+    }
+    out["orientation_agrees"] = all(out["l2r"].get(p) == t for p, t in out["directions_file"].items())
+    return out
+
+
+def _availability_summary(md) -> dict:
+    try:
+        from pap.model import availability
+    except ImportError:  # pragma: no cover - module added in P1
+        return {"available": False}
+    return availability.audit(md)
+
+
+def cmd_audit(args) -> int:
+    from pap.io.load import load_match
+
+    md = load_match(args.match_id, tracking=not args.no_tracking)
+    report = {
+        "match_id": md.match_id,
+        "label": md.label,
+        "manifest": _manifest_summary(md.match_id),
+        "events": _events_summary(md),
+        "tracking": _tracking_summary(md),
+        "availability": _availability_summary(md),
+        "notes": md.notes,
+    }
+    _dump(report)
+    return 0
+
+
+def cmd_clips(args) -> int:
+    from pap.io.load import load_match
+    from pap.io.manifest import find_manifest
+    from pap.model.match import match_clock_label
+    from pap.video.sportscode import Instance, window, write_xml
+
+    md = load_match(args.match_id, tracking=False)
+    team_id = md.team_id_by_name(args.team) if not str(args.team).isdigit() else int(args.team)
+    ev = md.events
+    sel = ev[(ev["team_id"] == team_id) & (ev["type"] == args.type) & ev["video_s"].notna()]
+    if args.period:
+        sel = sel[sel["period"] == args.period]
+    manifest = find_manifest(md.match_id) or {}
+    video = manifest.get("video") or {}
+    offset = float(video.get("offset_s", 0.0))
+    duration = video.get("duration_s")
+    code = f"{md.team_name(team_id)} {args.type}"
+    instances: List[Instance] = []
+    for r in sel.itertuples():
+        w = window(r.video_s, offset, duration_s=duration)
+        if w is None:
+            continue
+        labels = {"Period": r.period, "Match clock": match_clock_label(r.match_s), "Player": r.player_name or ""}
+        if args.type == "shot":
+            labels["Outcome"] = "goal" if r.shot_goal else ("on target" if r.shot_on_target else "off target")
+        instances.append(Instance(w[0], w[1], code, labels))
+    out = Path(args.out) if args.out else config.OUTPUT_DIR / f"{md.match_id}_{team_id}_{args.type}.xml"
+    write_xml(instances, out)
+    _dump(
+        {
+            "match_id": md.match_id,
+            "code": code,
+            "instances": len(instances),
+            "out": str(out),
+            "offset_s": offset,
+            "offset_status": video.get("offset_status", "no manifest"),
+        }
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="pap.cli", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="command", required=True)
+
+    a = sub.add_parser("audit", help="data integrity summary of a match (JSON)")
+    a.add_argument("match_id", type=int)
+    a.add_argument("--no-tracking", action="store_true")
+    a.set_defaults(func=cmd_audit)
+
+    m = sub.add_parser("manifest-check", help="files, sizes and (optionally) checksums of a match manifest")
+    m.add_argument("match_id", type=int)
+    m.add_argument("--hash", action="store_true", help="also verify checksums (slow for the video)")
+    m.set_defaults(func=cmd_manifest_check)
+
+    c = sub.add_parser("clips", help="Sportscode XML timeline of one event type for one team")
+    c.add_argument("match_id", type=int)
+    c.add_argument("--team", required=True, help="team name or id")
+    c.add_argument("--type", required=True, help="Wyscout primary event type, e.g. shot, corner, pass")
+    c.add_argument("--period", help="1H, 2H, 1E, 2E or P")
+    c.add_argument("--out", help="output XML path (default outputs/<match>_<team>_<type>.xml)")
+    c.set_defaults(func=cmd_clips)
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.func(args) or 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

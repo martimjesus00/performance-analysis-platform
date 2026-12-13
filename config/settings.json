@@ -1,0 +1,113 @@
+{
+  "_comment": "Operational definitions for the offensive-phase model (docs/METHODOLOGY.md). Distances in metres (team frame: 0 = own goal line, 105 = opponent goal line; width 0 = attacking-left touchline), times in seconds, speeds in m/s. Edit here, not in the code.",
+  "pitch": {"length": 105.0, "width": 68.0},
+
+  "moments": {
+    "_comment": "Offensive phase moments = horizontal thirds where the ball is.",
+    "build_up_max_m": 35.0,
+    "progression_max_m": 70.0
+  },
+
+  "channels": {
+    "_comment": "3 vertical channels: two side channels and the central (inside) channel. 5 lanes add the half-spaces.",
+    "central_min_m": 22.67,
+    "central_max_m": 45.33,
+    "lanes_m": [13.84, 24.84, 43.16, 54.16]
+  },
+
+  "phases": {
+    "_comment": "Defence-to-attack transition = first seconds of a possession won in open play. After that the team is in its organised offensive phase.",
+    "transition_s": 6.0,
+    "transition_start_types": ["transition_low", "transition_medium", "transition_high", "counterattack"],
+    "set_piece_types": ["corner", "free_kick", "direct_free_kick", "free_kick_cross", "penalty"],
+    "set_piece_possession_tags": ["corner", "penalty", "free_kick_cross", "direct_free_kick"]
+  },
+
+  "possessions": {
+    "_comment": "Projection of Wyscout possessions onto the video clock: when the ball is in play and who has it.",
+    "max_event_gap_s": 10.0,
+    "dead_ball_after": ["game_interruption", "infraction", "offside"],
+    "last_event_hold_s": 2.0
+  },
+
+  "tracking": {
+    "analysis_hz": 5,
+    "min_structure_s": 20.0,
+    "direction_window_s": 120.0,
+    "fps_tolerance": 0.5,
+    "min_on_pitch_share": 0.5
+  },
+
+  "structure": {
+    "_comment": "Lines are found from the players' average depths (minimum-variance partition). A new line costs line_penalty_m2 (m^2); higher = fewer lines. Prototype: calibration pending (Phase 1).",
+    "line_penalty_m2": 22.0,
+    "min_lines": 2,
+    "max_lines": 5,
+    "gk_joins_line_m": 6.0,
+    "min_presence": 0.3,
+    "min_outfield_players": 6,
+    "min_lineup_segment_s": 120.0,
+    "static_before_s": 0.4,
+    "static_min_presence": 0.2
+  },
+
+  "build_up": {
+    "long_pass_min_m": 30.0,
+    "progress_window_s": 15.0,
+    "pressure_radius_m": 5.0,
+    "high_press_opp_block_min_m": 55.0,
+    "low_press_opp_block_max_m": 40.0,
+    "second_ball_window_s": 4.0,
+    "second_ball_radius_m": 15.0
+  },
+
+  "progression": {
+    "switch_min_width_m": 30.0,
+    "run_speed": 5.5,
+    "run_min_s": 1.0,
+    "run_forward_min_m": 5.0,
+    "superiority_radius_m": 15.0
+  },
+
+  "finishing": {
+    "_comment": "Crossing zones: wide before the box, wide alongside the box, inside the box, by the end line (cut-back).",
+    "box_front_m": 88.5,
+    "end_line_zone_m": 99.0,
+    "box_half_width_m": 20.16,
+    "six_yard_half_width_m": 9.16,
+    "post_half_width_m": 3.66,
+    "rebound_zone_min_m": 82.0
+  },
+
+  "video": {
+    "clip_pre_s": 4.0,
+    "clip_post_s": 3.0,
+    "max_clip_s": 30.0
+  },
+
+  "report": {
+    "language": "en"
+  },
+
+  "visibility": {
+    "_comment": "Observed (VISIBLE) vs estimated (off-camera) tracking positions; see pap/analysis/visibility.py. Coverage = observed frames / frames of a player.",
+    "observed_min_coverage": 0.6,
+    "mixed_min_coverage": 0.25,
+    "max_shift_m": 3.0,
+    "full_confidence_s": 100.0,
+    "min_observed_s": 2.0,
+    "confidence_high": 0.75,
+    "confidence_medium": 0.5,
+    "sensitivity_min_visible_share": [0.0, 0.3, 0.5, 0.7],
+    "min_variants_for_robustness": 2
+  },
+
+  "clickhouse": {
+    "_comment": "Limits for the ClickHouse event store (database and table names live in .env). mcp_max_rows and large_tables are enforced on MCP queries by .claude/hooks/pre_tool_guard.py; large_tables holds name fragments: a SELECT whose text contains one of them (normally in a table name) needs a match_id filter and named columns; matching the whole query text fails closed.",
+    "connect_timeout_s": 15,
+    "send_receive_timeout_s": 120,
+    "max_events_per_match": 20000,
+    "mcp_max_rows": 1000,
+    "large_tables": ["tracking", "events"]
+  }
+}

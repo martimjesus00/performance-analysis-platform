@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "match_id": 5828004,
+  "label": "Spain - Argentina, 1 - 0 (a.e.t.)",
+  "competition": "FIFA World Cup 2026, Final (Wyscout competition 28, season 192530)",
+  "date_utc": "2026-07-19 19:00:00",
+  "teams": {"home": {"id": 1598, "name": "Spain"}, "away": {"id": 12274, "name": "Argentina"}},
+  "events": {
+    "source": "wyscout_files",
+    "api_version": "v5",
+    "path": "data/raw/5828004/v5",
+    "files": {
+      "advancedstats.json": {"size_bytes": 8934, "sha256": "3db023eb75a50a62b68ff18501c7457599afbf74b46e619c1a1203409336ee3a"},
+      "advancedstats_players.json": {"size_bytes": 424109, "sha256": "66307c1a863629b59de8c059f6cee2af5fc20168104a9360c9d3a257fcf322f7"},
+      "directions.json": {"size_bytes": 310, "sha256": "05001bb9b7aa004935da06398fb1a31d788b5ee3a4a0b214d459ba856cc0852e"},
+      "events.json": {"size_bytes": 3714153, "sha256": "a5193a3a32089201d5a14abde30db65de690209cde4cde4ff2107d58c5b61852"},
+      "formations.json": {"size_bytes": 12223, "sha256": "f4f230880135b6e56205a7b9643983cc3a112884617155ec6b79d88f807c7628"},
+      "fulltracking.json": {"size_bytes": 1570, "sha256": "0bc0c293070f90b114d39789ad61afb235ff0d9299441457327caa4a178074a7"},
+      "match.json": {"size_bytes": 15157, "sha256": "7c0beea5bd7e612dda45451aa34060663f88c2d43fe76922f9f28acfaaa2dd35"},
+      "physicaldata.json": {"size_bytes": 416023, "sha256": "4b40515ed65e1f8b5656d039284d5e27ee1ab6fdcf713189ea992b958f0094cd"}
+    },
+    "archive": {
+      "path": "data/raw/5828004/source/5828004-20260721T140304Z-1-001.zip",
+      "size_bytes": 664368,
+      "sha256": "e1097a399ebe09ca8a4c30569890d568e30ce41d93863d4430e77260fa00c87f",
+      "note": "Original archive as received; its v5 folder is byte-identical to events.path"
+    }
+  },
+  "tracking": {
+    "source": "hudl_broadcast_tracking",
+    "path": "data/raw/5828004/5828004_fulltracking.parquet",
+    "size_bytes": 157765416,
+    "sha256": "dda2f8b9b0646fbc0fc0ed3918feca1f69c1f58a8857399b0b97351dc36e18c7",
+    "fps": 25,
+    "frames": 211300,
+    "clock": "videoTimeMs / 1000 == events videoTimestamp == video_s",
+    "coordinates": "metres, origin at the centre spot, X in [-52.5, 52.5], Y in [-34, 34], Y positive towards the top of the broadcast image",
+    "visibility": "per player and ball: VISIBLE (in camera view) or ESTIMATED (off-camera, provider estimate)",
+    "known_issues": [
+      "One row has null period and null videoTimeMs (dropped by the loader).",
+      "E. Fernandez (Argentina, red card at video_s 5798.659) stays in the tracking after his dismissal, almost always ESTIMATED: on-pitch players must come from pap/model/availability.py."
+    ]
+  },
+  "video": {
+    "source": "Full-match broadcast obtained from a licensed video platform (not distributed)",
+    "path": "data/video/5828004/5828004_broadcast.mp4",
+    "original_name": "2026-07-19 Spain - Argentina 1 - 0 (E) - .mp4",
+    "size_bytes": 2572021265,
+    "block_sha256": "e7c0ed4d3d8403888a9fbf37f71b6b12a0d5fa96c3c543923f65a1bf2f7a5e4d",
+    "block_mb": 128,
+    "fps": 60,
+    "resolution": "1920x1080",
+    "codec": "h264 + aac",
+    "duration_s": 8452.904,
+    "offset_s": 0.0,
+    "offset_status": "verified_visual",
+    "offset_tolerance_s": 1.0,
+    "offset_evidence": [
+      {"event": "1H kick-off (Argentina pass)", "video_s": 1.0, "still": "data/processed/video_checks/offset_t1.0.jpg",
+       "visible": "players in kick-off positions, ball at the centre spot; Spain in the left half"},
+      {"event": "1H kick-off + 2 s", "video_s": 3.0, "still": "data/processed/video_checks/offset_t3.0.jpg",
+       "visible": "play has started, 'KICK OFF' boards in the stand; kick-off lies between 1.0 and 3.0 s"},
+      {"event": "2H kick-off (Spain pass)", "video_s": 2955.0, "still": "data/processed/video_checks/offset_t2955.0.jpg",
+       "visible": "kick-off positions with Spain in the right half (Argentina attacks left to right, as in directions.json)"},
+      {"event": "Goal, Ferran Torres shot (2E 105:39)", "video_s": 7283.117, "still": "data/processed/video_checks/offset_t7283.1.jpg",
+       "visible": "the shooter sliding in at the near post just after the strike, goalkeeper at the near post"},
+      {"event": "Goal + 1.9 s", "video_s": 7285.0, "still": "data/processed/video_checks/offset_t7285.0.jpg",
+       "visible": "Spain players celebrating, goalkeeper on the ground inside the goal"}
+    ],
+    "offset_note": "Video duration equals the tracking timeline (8452.9 s). Stills confirm offset 0 within about 1 s; a frame-accurate check in Sportscode is optional."
+  },
+  "orientation": {
+    "source": "directions.json; confirmed by the tracking kick-off positions and by the kick-off stills",
+    "l2r_team_by_period": {"1H": 1598, "2H": 12274, "1E": 1598, "2E": 12274}
+  },
+  "periods": {
+    "1H": [0.0, 2955.0],
+    "2H": [2955.0, 6159.0],
+    "1E": [6159.0, 7244.0],
+    "2E": [7244.0, 8452.04]
+  },
+  "known_facts": {
+    "final_score": "Spain 1-0 Argentina after extra time (Ferran Torres, 2E)",
+    "red_cards": [{"team": 12274, "player_id": 600184, "player": "E. Fernandez", "period": "2H", "video_s": 5798.659}],
+    "argentina_shots_regular_time": 0,
+    "wyscout_pure_possession": {"Spain": "42:58", "Argentina": "23:22"}
+  }
+}

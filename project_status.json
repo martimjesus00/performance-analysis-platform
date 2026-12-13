@@ -1,0 +1,104 @@
+{
+  "updated": "2026-12-13",
+  "phase": "Phase 1 - offensive phase",
+  "stage": "Stage 4 complete (P1-P4 validated after independent review); repository prepared for public release (D-004); Stage 5 (Phase 1) not started",
+  "current_task": "Next, once the owner starts Phase 1: implement D-007 option B (set-piece scope and phases), then calibrate the line partition of structures",
+  "awaiting_approval": [
+    "Start of Phase 1 (Stage 5): D-007 option B implementation, then structures"
+  ],
+  "fixes": {
+    "P1": {
+      "title": "Player availability (phantom player after the red card)",
+      "status": "validated",
+      "tests": "tests/test_p1_availability.py",
+      "review": "pass with notes; notes fixed with tests"
+    },
+    "P2": {
+      "title": "Observed vs estimated positions: confidence and sensitivity",
+      "status": "validated",
+      "tests": "tests/test_p2_visibility.py",
+      "review": "changes required -> fixed; re-review pass with notes -> fixed"
+    },
+    "P3": {
+      "title": "One possession-level phase representation for events and frames",
+      "status": "validated",
+      "tests": "tests/test_p3_phases.py",
+      "review": "pass with notes; notes fixed with tests"
+    },
+    "P4": {
+      "title": "Configuration schema, no inline defaults",
+      "status": "validated",
+      "tests": "tests/test_config.py",
+      "review": "changes required -> fixed; re-review pass with notes -> fixed"
+    }
+  },
+  "components": {
+    "data_layer": {
+      "status": "validated",
+      "evidence": "tests/test_01_data_layer.py (12 golden tests)",
+      "phase": 1
+    },
+    "manifest": {
+      "status": "implemented",
+      "evidence": "data/manifests/5828004.json; offset verified with 5 stills",
+      "phase": 1
+    },
+    "sportscode_xml": {
+      "status": "implemented",
+      "command": ".venv/bin/python -m pap.cli clips <id> --team <t> --type <type>",
+      "phase": 1
+    },
+    "structure": {
+      "status": "prototype",
+      "note": "prototype: none of 29 match/period/goal-kick structures robust to visibility variants (all 'low'); line partition needs calibration (Phase 1)",
+      "phase": 1
+    },
+    "build_up": {
+      "status": "not started",
+      "phase": 1
+    },
+    "progression": {
+      "status": "not started",
+      "phase": 1
+    },
+    "final_third_occupation": {
+      "status": "not started",
+      "phase": 1
+    },
+    "finishing": {
+      "status": "not started",
+      "phase": 1
+    },
+    "availability": {
+      "status": "implemented",
+      "evidence": "P1 tests; reference match red card handled",
+      "phase": 1
+    },
+    "visibility": {
+      "status": "implemented",
+      "evidence": "P2 tests; METHODOLOGY section 4",
+      "phase": 1
+    }
+  },
+  "data": {
+    "reference_match": 5828004,
+    "manifest": "data/manifests/5828004.json"
+  },
+  "python_verified": [
+    "3.9 (Linux)",
+    "3.10 (Linux)",
+    "3.13 (macOS, python.org)",
+    "3.13 (Linux, pandas 3.1)"
+  ],
+  "final_review_p1_p4": {
+    "date": "2026-12-13",
+    "verdict": "PASS",
+    "scope": "final P1-P4 fixes + frame-rate fixes (no video check)",
+    "evidence": "validate.py --full passed (208 tests at the time); review 1 pass with notes (notes 1,2,4 fixed); re-review pass with notes (context_frames docstring fixed; frames-rate contract noted in DECISIONS); robustness counts unchanged (29 structures all 'low'; 1 of 25 lineup segments robust)",
+    "tests": "tests/test_structure_rate.py"
+  },
+  "decisions": {
+    "D-007": "approved 2026-12-12: option B, not yet implemented",
+    "D-004": "2026-12-13: new public history; old history archived locally"
+  }
+}

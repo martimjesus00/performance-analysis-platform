@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "clickhouse": {
+      "command": "bash",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/scripts/mcp/clickhouse_mcp.sh"],
+      "timeout": 60000
+    }
+  }
+}

@@ -1,0 +1,29 @@
+# Data sources
+
+Each match is described by `data/manifests/<match_id>.json` (files, sizes, checksums, clock, orientation, periods). `python -m pap.cli manifest-check <id> [--hash]` verifies it.
+
+**No data is distributed with this repository.** Event and tracking data are licensed from their providers and the broadcast video is copyrighted; the manifest only pins the files (names, sizes, checksums) so that a licensed copy can be verified. Tests that need the reference match are skipped when its files are absent.
+
+## Wyscout event files (API v5 JSON)
+- Location: `data/raw/<id>/v5/` (newest `vN` folder wins). Files used: `events.json` (events with `videoTimestamp`), `match.json` (teams, scores incl. `scoreET`/`scoreP`), `formations.json` (lineup segments, substitutions), `directions.json` (attacking direction per period; keys `1H`, `2H`, `E1`, `E2`), `physicaldata.json`, `advancedstats*.json`.
+- Coordinates `x, y` 0–100 in the acting team's attacking direction.
+- Periods `1H`, `2H`, `1E`, `2E`, `P`.
+- Known traps: `match.json` `score` is the regular-time score (use the event-based `score_total`); penalty shoot-out kicks are not goals of the match; `fulltracking.json` is not needed by the code.
+
+## Broadcast tracking (Hudl / Wyscout "fulltracking" parquet)
+- One row per frame at 25 fps; `videoTimeMs` on the same clock as the events' `videoTimestamp`.
+- `homePlayers` / `awayPlayers`: lists of {jerseyNum, x, y, speed, visibility}; `balls`: {x, y, z, visibility, confidence}.
+- Coordinates in metres, centred, `Y` positive towards the top of the image.
+- `visibility = ESTIMATED` means the provider estimated an off-camera position (≈ 63 % of player rows in the reference match). Estimated ≠ observed (see `pap/analysis/visibility.py`).
+- Known issues: one row with null period/time; dismissed players can remain in the data (reference match: E. Fernández after his red card).
+
+## Match video
+- Full-match broadcast obtained by the author from a licensed video platform; never distributed.
+- Stored once in `data/video/<id>/`, never re-encoded. Offset to the event clock in the manifest, verified with stills (`data/processed/video_checks/`).
+
+## ClickHouse event store (optional)
+- Read-only access over HTTPS (port 443) to a Wyscout-style event store. Credentials, database and table names only in `.env` (template `.env.example`); nothing about a specific deployment is versioned.
+- Ingestion path: `pap/io/clickhouse.py` (named columns, `match_id` filter, row cap, timeouts from `config/settings.json`). Exploration: MCP server `clickhouse` (read-only; queries checked by the PreToolUse hook). Column aliases are not yet verified against a live schema.
+
+## Reference match: World Cup 2026 final (Wyscout 5828004)
+Spain 1-0 Argentina a.e.t. (Ferrán Torres, second half of extra time). Argentina had no shot in the first 90 minutes; E. Fernández was sent off at 92:23 (video 5798.7 s). Events (2,178), tracking (211,300 frames) and video (8,452.9 s, 1080p60) share one clock; video offset verified visually (0 ± 1 s).

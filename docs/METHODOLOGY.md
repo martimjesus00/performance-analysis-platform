@@ -1,0 +1,75 @@
+# Offensive phase: operational definitions
+
+This document defines how the platform measures a team's organised attack with **Wyscout
+event data**, **broadcast tracking** and the **match video**. Every threshold is a key in
+`config/settings.json`.
+
+The definitions, thresholds and measurements are the author's own. The framework was
+developed while taking the Coaches' Voice *Scouting and Game Analysis Specialist* course;
+no course material is reproduced here.
+
+Coordinates: team frame in metres, depth `d` 0 to 105 from the analysed team's own goal
+line, width `w` 0 to 68 from its attacking-left touchline. Wyscout `x, y` (0 to 100)
+become `d = 1.05 x`, `w = 0.68 y`.
+
+## 0. Phases and moments
+
+| Concept | Definition used by the tool |
+|---|---|
+| Phases | Attacking organisation, defensive organisation and the two transitions. This release covers the **offensive phase** (organised attack) only. |
+| Offensive phase | The team has the ball under control. Every event of a possession belongs to it, except (a) the first `transition_s` seconds of a possession won in open play (Wyscout possession types `transition_*`/`counterattack`), which belong to the defence-to-attack transition, and (b) set pieces. Approved set-piece scope (`docs/DECISIONS.md` D-007, option B), **not yet implemented**: corners, penalties, direct free kicks and free kicks delivered into the box or taken in the attacking third are set pieces; other free kicks would be restarts inside the offensive phase. **Until option B is implemented the provisional rule A applies**: every possession that starts from a corner, any free kick or a penalty is excluded as a whole, and reports say so. Phases are assigned per possession (`possession_phases`) and read identically by events and tracking frames. |
+| Unassigned | Ball in play without a Wyscout possession (mostly contested duels): no phase; excluded from phase-based results. |
+| Moments | Where the ball is: **build-up** in the team's first third (`d < 35`), **progression** in the middle third (`35 <= d < 70`), **finishing** in the final third (`d >= 70`, including getting into the box and attacking it). A build-up that starts from a goal kick is **static**; any other build-up is **dynamic** (ball in play). |
+| Channels and lanes | Three channels: two wide and one central (the central third of the width, 22.7 to 45.3 m). Five lanes, split by the lines of the box and of the 6-yard box: wide, half-space and centre. |
+
+## 1. Build-up (ball in the first third)
+
+| Topic | Measurement |
+|---|---|
+| Structure | Average positions of the 11 players (tracking) while the ball is in the first third in the organised phase. Lines come from the players' depths (minimum-variance partition with a penalty per extra line). Notation `GK-3-1-3-3`; `GK+2-…` when the goalkeeper stands in the first line. **Structure is not the formation**: the Wyscout nominal formation is shown next to it for contrast. |
+| Start and exit | The **build-up decision** is the first pass of the build-up that moves the ball forward. It is *long* when it is at least `long_pass_min_m` long and goes forward, or when it is a goal kick or goalkeeper pass that lands beyond the first third; otherwise it is *short*. Channels: the one in which the ball starts the build-up and the one through which it leaves the first third (outside→outside, outside→inside, inside→outside, inside→inside). |
+| Players | Who brings the ball into midfield: the player whose pass or carry moves the ball, under control, from the first to the middle third, and who receives it. Unbalancing actions (dribbles, progressive carries) in the first third. |
+| Repetition | Most frequent passing sequences (by player and by role), the zones the ball is sent to, through passes. **Variety**: entropy of the exit routes and share of the most frequent sequence. Low variety means the team repeats one automatism; high variety means it solves the same problem in several ways. |
+| Pressure | Share of short build-ups when the opponent presses high (opponent block centroid ≥ `high_press_opp_block_min_m` from its own goal, tracking) versus low pressure. Profiles: keeps building short under a high press / goes long under pressure / mixed. |
+| Long balls | For long build-ups: who plays the long ball and who is its target (aerial duels, lay-offs). After a long build-up pass: who wins the first contact, how many teammates are within `second_ball_radius_m` of the landing spot, and which team gets the next controlled action within `second_ball_window_s`. |
+
+## 2. Progression (ball in the middle third)
+
+| Topic | Measurement |
+|---|---|
+| Occupation | Structure with the same method as in the build-up, with the ball in the middle third; players in the central channel versus the side channels. With the ball in the middle or final third: how many outfield players are behind the ball and who they are (positions), from tracking. |
+| Entries into the final third | Inside (through the central channel) or outside (through the side channels), and the method: short pass, long ball or through ball behind the defence, carry or dribble, switch of play followed by a wide attack. Numerical superiority near the ball (tracking). |
+| Roles | Full-back behaviour (wide or inside, overlaps), wingers (wide or inverted, from their width and the direction of their carries), arrivals from the second line, individual 1v1 quality (dribbles). |
+| Style indicators | Passes, directness, and forward runs beyond the opponent's last line, combined into an index. At the *positional* end players keep their zones and the ball moves (more passes, lower directness, few runs in behind); at the *run-based* end opponents are drawn towards the ball and far spaces are attacked with runs (higher directness, more runs beyond the last line). The tool reports the indicators and the index; the label is a guide for the video check. |
+| Direct balls | Direct balls played from the middle third: compactness of the team around the landing area and who wins the next ball. |
+
+## 3. Finishing (ball in the final third)
+
+| Topic | Measurement |
+|---|---|
+| Box entries and shots | Entering the box (passes, carries, combinations into the box) versus finishing from outside the box (shot locations). Diagonal passes into the box, from the half-spaces or wide areas towards the opposite side of the box. |
+| Crosses | Who crosses and from where: wide before the box, wide alongside the box, inside the box, or by the end line (cut-back). Where the cross lands (near post, goal mouth, far post; 6-yard box, penalty spot, edge of the box). Number of attackers in the box when the cross is played (tracking) and who attacks the near post, goal mouth, far post and rebound zone; context: structure, crosser, zone, minute and score. |
+| Aerial threat | Aerial duels and headed shots in the final third: who is dangerous in the air. |
+
+## 4. Reliability of tracking-based results
+
+Applies to every structure, distance or occupation measured with broadcast tracking.
+
+| Topic | Rule |
+|---|---|
+| Players on the pitch | From lineup segments, substitutions and dismissals (`pap.model.availability`), never from tracking presence: the provider keeps dismissed players in its lists. Reference match: E. Fernández (red card, 92:23) appears in 66,212 frames afterwards; 595 of them are even marked visible in extra time (identity errors). |
+| Observed vs estimated | Every position is observed (VISIBLE) or estimated (off-camera). Each result reports the observed share, per-player coverage and basis (observed ≥ 60 % of frames, mixed ≥ 25 %, otherwise estimated) and the shift between observed-only and all-frames positions. Estimated positions are never described as observed. |
+| Confidence | min(coverage score, stability score, sample score), labelled high / medium / low (`visibility` in `config/settings.json`); the sample is measured in seconds of play. A player needs to be observed for at least `min_observed_s` seconds to have an observed position. Low-confidence results are labelled as such in reports. |
+| Sensitivity | Every structure is recomputed with frames where at least 0 / 30 / 50 / 70 % of the team is observed, using all positions or observed ones only (a variant where a structure player was never observed is 'insufficient'). A structure is robust only if its label is the same in every variant with enough frames; otherwise, or when this cannot be assessed, its confidence label is 'low' whatever the data quality. |
+
+Findings on the reference match (December 2026):
+- In the organised offensive phase 44–68 % of positions are observed (more than the 37 % match average, because the camera follows the ball); per-player coverage ranges from 0 % (goalkeeper during finishing) to 100 %.
+- The VISIBLE flag is the provider's detection status, not strictly "on screen": wide shots match (20 of 22 players visible at the first-half kick-off, the goalkeepers outside the frame), but during the goal celebration (video 7285 s) no player is marked visible although about ten are on screen.
+- Observed-only positions are not ground truth either: players are observed mostly near the ball, so their observed medians lean towards the ball (shifts of up to ~30 m for some outfield players such as centre-backs, up to ~19 m for goalkeepers).
+- None of the 29 prototype structures of the reference match (match, period and goal-kick level) is robust: 13 change label between visibility variants, sometimes for sub-metre position changes (which also shows that the line partition needs calibration, Phase 1), and 16 cannot be assessed, mostly because no observed-only variant has every structure player on camera. A structure counts as robust only if both policies have a usable variant and all usable variants agree. These structures are therefore reported with confidence 'low' (at lineup-segment level 1 of 25 is robust and keeps 'medium'), always with their robustness and the label of each variant, never as an established fact.
+
+## Validation
+
+Every definition has a test in `tests/`. The World Cup 2026 final (Spain 1-0 Argentina,
+Wyscout 5828004) is the reference match: known facts (Argentina without shots in the first
+90 minutes, red card at 90+2', goal in extra time, Spain's 4-2-3-1) must be reproduced.

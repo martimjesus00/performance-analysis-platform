@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
+
+# Credentials and personal settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.claude/skills/local-*/
+.claude/state/
+CLAUDE.local.md
+
+# Data: raw inputs are immutable and large; derived data and outputs are regenerated.
+# Match manifests (data/manifests/*.json) ARE versioned: they record paths and checksums.
+data/raw/**
+data/video/**
+data/processed/**
+data/cache/
+!data/**/README.md
+outputs/
+logs/
+*.parquet
+*.mp4
+*.mov
+*.m4v
+*.mkv
+
+# Transfer artefacts
+.pap-transfer/
+*.bundle
+
+# macOS
+.DS_Store
