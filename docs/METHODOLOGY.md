@@ -51,6 +51,10 @@ become `d = 1.05 x`, `w = 0.68 y`.
 | Crosses | Who crosses and from where: wide before the box, wide alongside the box, inside the box, or by the end line (cut-back). Where the cross lands (near post, goal mouth, far post; 6-yard box, penalty spot, edge of the box). Number of attackers in the box when the cross is played (tracking) and who attacks the near post, goal mouth, far post and rebound zone; context: structure, crosser, zone, minute and score. |
 | Aerial threat | Aerial duels and headed shots in the final third: who is dangerous in the air. |
 
+## Formations (D-012)
+
+At every sampled frame of a team's organised offensive phase, the exact positions of its outfield players (visible, or estimated by the provider when off camera) are matched to every formation template with EFPI (Bekkers 2025, arXiv:2506.23843; implementation and templates from unravelsports, MPL-2.0, and mplsoccer, MIT): all the mplsoccer formations, plus the in-possession structures of modern positional play that the list lacks (2-3-5, 3-2-5, 3-2-2-3 box, 2-3-2-3, 2-3-4-1, 3-1-6, 3-1-5-1, 3-6-1, 2-1-4-3, 3-3-1-3, 3-2-1-4, 2-2-6, 4-1-5, 3-3-4, 2-4-4; 3-2-4-1, 4-2-4 and 4-2-2-2 are mplsoccer's own). The templates are stretched onto the players' bounding box and matched to the players by a minimum-cost assignment; the cheapest template is the frame's shape and gives each player a position. The formation in use changes only when another one is clearly cheaper (`formations.change_threshold`), and consecutive frames with the same formation form the timeline of formations along the match. The tactical view (`python -m pap.cli tactical <match> --team <t> --at <video_s>`) groups the players into the formation's lines, back to front, and links each line from one touchline to the other, beside the broadcast image of that instant; estimated positions are drawn hollow.
+
 ## 4. Reliability of tracking-based results
 
 Applies to every structure, distance or occupation measured with broadcast tracking.

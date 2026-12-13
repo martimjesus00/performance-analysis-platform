@@ -18,7 +18,9 @@ Author: Martim Jesus, football data analyst.
 | P3 One possession-level phase table shared by events and tracking frames | done, independently reviewed |
 | P4 Strictly validated configuration: every threshold in `config/settings.json`, no hidden defaults | done, independently reviewed |
 | Phase 1.1 Set-piece situations: a confidential set-piece definition when installed (kept outside this repository), otherwise a public provisional rule | done |
-| Phase 1, offensive phase: line partition calibration, build-up, progression and finishing analyses, report | next |
+| Phase 1.2–1.3 Formations frame by frame (EFPI templates plus in-possession structures) and tactical view with the lines linked | done, reviewed |
+| Phase 1.4 Lines drawn on the broadcast image (camera calibration) | research |
+| Phase 1, offensive phase: build-up, progression and finishing analyses, report | next |
 
 Live status: `project_status.json`. Decisions and their approval: `docs/DECISIONS.md`.
 
@@ -43,7 +45,7 @@ macOS:
 ```bash
 bash scripts/setup_mac.sh   # creates .venv, installs the requirements and the git hooks, checks the setup, runs the tests
 ```
-Any system with Python 3.9 or newer:
+Any system with Python 3.11 to 3.13 (the formation templates need 3.11 or newer):
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
@@ -111,3 +113,7 @@ approval. Methodology: `docs/METHODOLOGY.md`.
 ## Licence
 
 Copyright © 2026 Martim Jesus. All rights reserved; see `LICENSE`.
+
+## Credits
+
+Formation detection uses EFPI (Bekkers 2025, arXiv:2506.23843) through the unravelsports package (MPL-2.0) and the formation templates of mplsoccer (MIT).

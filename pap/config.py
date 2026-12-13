@@ -98,6 +98,16 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
     "report": {
         "language": (str, "report language (reports are in English)"),
     },
+    "formations": {
+        "change_threshold": (
+            NUM,
+            "frame by frame, the formation in use changes only if another is cheaper by more than this share "
+            "of its cost at that frame (EFPI-style stability rule; see pap.analysis.formations)",
+        ),
+        "scaling": (str, "template scaling: 'joint' (EFPI as published) or 'per_template' (each template on its own)"),
+        "timeline_gap_steps": (NUM, "a gap longer than this many sampling steps ends a timeline segment"),
+        "max_gap_s": (NUM, "a view of a requested instant uses the formation frame at most this far from it (s)"),
+    },
     "visibility": {
         "observed_min_coverage": (NUM, "coverage from which a player's position basis is 'observed'"),
         "mixed_min_coverage": (NUM, "coverage from which the basis is 'mixed' (else 'estimated')"),

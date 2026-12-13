@@ -158,6 +158,11 @@ def test_top_level_must_be_an_object():
 # Literals other than 0, 1, -1 that are allowed in pap/analysis, pap/model and pap/io, each with its reason.
 # Anything else (a threshold) must come from config/settings.json.
 EXEMPT_LITERALS = {
+    ("formations.py", 2): "half of the pitch size: the template frame is centred",
+    ("formations.py", 3): "players in a line of an in-possession template",
+    ("formations.py", 4): "players in a line of an in-possession template",
+    ("formations.py", 5): "players in a line of an in-possession template",
+    ("formations.py", 6): "players in a line of an in-possession template",
     ("availability.py", 60.0): "seconds per minute",
     ("clickhouse.py", 100): "default row cap of the match-listing helper",
     ("clickhouse.py", 30): "rows printed by the --find CLI",
@@ -177,6 +182,16 @@ EXEMPT_LITERALS = {
 }
 # Module-level constants that may hold numbers: regulation, format or technical constants (not thresholds).
 NAMED_CONSTANTS = {
+    "IN_POSSESSION",
+    "_WIDE",
+    "_HALF",
+    "_CB_PAIR",
+    "_CB_THREE",
+    "_FULL_BACK",
+    "_PIVOT_PAIR",
+    "_DEPTH",
+    "OUTFIELD_MAX",
+    "OUTFIELD_MIN",
     "PERIOD_FIRST_MINUTE",
     "PERIOD_START_S",
     "PERIOD_MAP",

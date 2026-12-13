@@ -1,6 +1,10 @@
-# Runtime dependencies actually imported by pap/ (Python >= 3.9).
+# Runtime dependencies actually imported by pap/ (Python >= 3.11).
 numpy>=1.23
 pandas>=1.5
 pyarrow>=10
 python-dotenv>=1.0
 clickhouse-connect>=0.6
+scipy>=1.10
+matplotlib>=3.7  # tactical views (also required by mplsoccer)
+unravelsports==1.2.1  # EFPI formation templates (MPL-2.0)
+mplsoccer==1.8.1  # formation templates used by unravelsports (MIT)

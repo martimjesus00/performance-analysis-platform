@@ -154,6 +154,17 @@ def cmd_audit(args) -> int:
     return 0
 
 
+def cmd_tactical(args) -> int:
+    from pap.io.load import load_match
+    from pap.video.tactical import draw
+
+    md = load_match(args.match_id, tracking=True)
+    team_id = md.team_id_by_name(args.team) if not str(args.team).isdigit() else int(args.team)
+    out = Path(args.out) if args.out else config.OUTPUT_DIR / f"{md.match_id}_{team_id}_tactical_{args.at:g}.png"
+    print(draw(md, team_id, args.at, out, image=Path(args.image) if args.image else None))
+    return 0
+
+
 def cmd_clips(args) -> int:
     from pap.io.load import load_match
     from pap.io.manifest import find_manifest
@@ -216,6 +227,16 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--period", help="1H, 2H, 1E, 2E or P")
     c.add_argument("--out", help="output XML path (default outputs/<match>_<team>_<type>.xml)")
     c.set_defaults(func=cmd_clips)
+
+    t = sub.add_parser("tactical", help="tactical view (lines linked) of one team at one video time, as PNG")
+    t.add_argument("match_id", type=int)
+    t.add_argument("--team", required=True, help="team name or id")
+    t.add_argument(
+        "--at", type=float, required=True, help="video time in seconds (nearest frame of the offensive phase)"
+    )
+    t.add_argument("--image", help="broadcast image of that instant, shown beside the pitch")
+    t.add_argument("--out", help="output PNG path (default outputs/<match>_<team>_tactical_<at>.png)")
+    t.set_defaults(func=cmd_tactical)
     return p
 
 

@@ -89,6 +89,13 @@
     "language": "en"
   },
 
+  "formations": {
+    "_comment": "Formation detection (D-012): at every sampled frame of the organised offensive phase, the exact positions of the outfield players (provider estimates included for off-camera players) are matched to every formation template (EFPI, unravelsports; mplsoccer templates plus in-possession structures).",
+    "scaling": "joint",
+    "change_threshold": 0.1,
+    "timeline_gap_steps": 2,
+    "max_gap_s": 0.2
+  },
   "visibility": {
     "_comment": "Observed (VISIBLE) vs estimated (off-camera) tracking positions; see pap/analysis/visibility.py. Coverage = observed frames / frames of a player.",
     "observed_min_coverage": 0.6,
