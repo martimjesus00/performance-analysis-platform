@@ -108,6 +108,12 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "timeline_gap_steps": (NUM, "a gap longer than this many sampling steps ends a timeline segment"),
         "max_gap_s": (NUM, "a view of a requested instant uses the formation frame at most this far from it (s)"),
     },
+    "clips": {
+        "min_seconds": (NUM, "shorter stretches of one moment give no clip (s)"),
+        "bridge_gap_s": (NUM, "a clip continues over a gap this long without frames of its moment (s)"),
+        "pre_s": (NUM, "the review page plays this much before a clip (s)"),
+        "post_s": (NUM, "the review page plays this much after a clip (s)"),
+    },
     "visibility": {
         "observed_min_coverage": (NUM, "coverage from which a player's position basis is 'observed'"),
         "mixed_min_coverage": (NUM, "coverage from which the basis is 'mixed' (else 'estimated')"),

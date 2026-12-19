@@ -29,6 +29,9 @@ echo "Using: $BEST ($("$BEST" --version 2>&1))"
 
 if [ ! -x .venv/bin/python ]; then
   "$BEST" -m venv .venv || { echo "ERROR: venv creation failed"; exit 1; }
+elif ! .venv/bin/python -c 'import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] <= (3, 13) else 1)'; then
+  echo "ERROR: the existing .venv uses $(.venv/bin/python --version 2>&1); 3.11-3.13 is needed."
+  echo "       Remove it (rm -rf .venv) and run this script again." ; exit 1
 fi
 .venv/bin/python -m pip install --quiet --upgrade pip
 .venv/bin/python -m pip install --quiet -r requirements.txt -r requirements-dev.txt || { echo "ERROR: pip install failed"; exit 1; }

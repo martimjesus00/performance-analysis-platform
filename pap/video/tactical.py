@@ -70,7 +70,8 @@ def frame_lines(md: MatchData, team_id: int, video_s: float) -> Dict:
         raise ValueError("no frame of the organised offensive phase for this team")
     row = frames.iloc[int(np.argmin(np.abs(frames["video_s"].to_numpy() - video_s)))]
     gap = abs(float(row["video_s"]) - float(video_s))
-    if gap > config.get("formations", "max_gap_s"):
+    step = float(np.median(np.diff(frames["video_s"]))) if len(frames) > 1 else 0.0
+    if gap > max(config.get("formations", "max_gap_s"), step / 2):  # never refuse an instant between two frames
         raise ValueError(
             f"{md.team_name(team_id)} is not in its organised offensive phase at {video_s:.2f}s "
             f"(the nearest such frame is {gap:.1f}s away)"

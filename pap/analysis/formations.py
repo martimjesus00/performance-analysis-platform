@@ -299,6 +299,12 @@ def formation_frames(md: MatchData, team_id: int, moments: Optional[Sequence[str
             }
         )
     out = pd.DataFrame(rows, columns=FRAME_COLUMNS)
+    skipped = int(pos["frame"].nunique()) - len(out)
+    if skipped:
+        md.notes.append(
+            f"Formations of {md.team_name(team_id)}: {skipped} frames skipped (players missing from the tracking, "
+            "or a number of outfield players outside the templates)."
+        )
     md.cache[key] = out
     return out.copy()
 

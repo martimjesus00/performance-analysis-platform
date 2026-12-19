@@ -96,6 +96,13 @@
     "timeline_gap_steps": 2,
     "max_gap_s": 0.2
   },
+  "clips": {
+    "_comment": "Review clips (pap.analysis.clips): one clip per moment (build-up, progression, finishing) inside each possession of the organised offensive phase, with the system suggested on most of its frames.",
+    "min_seconds": 2.0,
+    "bridge_gap_s": 1.0,
+    "pre_s": 1.0,
+    "post_s": 1.0
+  },
   "visibility": {
     "_comment": "Observed (VISIBLE) vs estimated (off-camera) tracking positions; see pap/analysis/visibility.py. Coverage = observed frames / frames of a player.",
     "observed_min_coverage": 0.6,

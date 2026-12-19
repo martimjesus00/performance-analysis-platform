@@ -1,0 +1,97 @@
+"""Labels the analyst gives to clips: an append-only CSV per match (the latest row of a clip wins).
+
+Each row keeps the system the model suggested at that time and the model's settings, so that the
+labels measure how often the suggestion is right and can later tune or train the detection.
+"""
+
+from __future__ import annotations
+
+import csv
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict
+
+import pandas as pd
+
+from pap import config
+
+LABEL_COLUMNS = [
+    "clip_id",
+    "match_id",
+    "team_id",
+    "phase",
+    "moment",
+    "start_video_s",
+    "end_video_s",
+    "suggested",
+    "label",
+    "status",
+    "model",
+    "labelled_at",
+]
+UNCLEAR = "unclear"  # the analyst sees no clear system in the clip
+STATUSES = ("confirmed", "corrected", UNCLEAR)
+
+
+def labels_path(match_id: int) -> Path:
+    """Where the labels of a match are kept (git-ignored)."""
+    return config.DATA_DIR / "labels" / f"{match_id}_systems.csv"
+
+
+def model_tag() -> str:
+    """Settings of the formation detection that made the suggestions."""
+    return f"efpi-{config.get('formations', 'scaling')}-t{config.get('formations', 'change_threshold')}"
+
+
+def save_label(path: Path, clip: Dict, label: str) -> Dict:
+    """Append the analyst's label for `clip` (a clips row) and return the stored row."""
+    status = UNCLEAR if label == UNCLEAR else "confirmed" if label == clip["suggested"] else "corrected"
+    row = {k: clip.get(k) for k in LABEL_COLUMNS if k in clip}
+    row.update(
+        {
+            "label": label,
+            "status": status,
+            "model": model_tag(),
+            "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+    )
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists()
+    with path.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=LABEL_COLUMNS)
+        if new:
+            w.writeheader()
+        w.writerow(row)
+    return row
+
+
+def load_labels(path: Path) -> pd.DataFrame:
+    """The current label of every labelled clip (the latest row of each)."""
+    path = Path(path)
+    if not path.exists():
+        return pd.DataFrame(columns=LABEL_COLUMNS)
+    df = pd.read_csv(path, dtype={"clip_id": str, "suggested": str, "label": str})
+    return df.drop_duplicates("clip_id", keep="last").reset_index(drop=True)
+
+
+def agreement(labels: pd.DataFrame) -> Dict:
+    """How often the suggested system was right, overall, by moment and by team."""
+    judged = labels[labels["status"].isin(["confirmed", "corrected"])]
+
+    def rate(df):
+        return round(float((df["status"] == "confirmed").mean()), 3) if len(df) else None
+
+    confusions = (
+        judged[judged["status"] == "corrected"].groupby(["suggested", "label"]).size().sort_values(ascending=False)
+    )
+    return {
+        "reviewed": int(len(labels)),
+        "confirmed": int((labels["status"] == "confirmed").sum()),
+        "corrected": int((labels["status"] == "corrected").sum()),
+        "unclear": int((labels["status"] == UNCLEAR).sum()),
+        "agreement": rate(judged),
+        "by_moment": {str(k): rate(g) for k, g in judged.groupby("moment")},
+        "by_team": {str(k): rate(g) for k, g in judged.groupby("team_id")},
+        "confusions": [{"suggested": a, "label": b, "clips": int(n)} for (a, b), n in confusions.head(10).items()],
+    }

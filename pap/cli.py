@@ -222,6 +222,47 @@ def cmd_broadcast(args) -> int:
     return 0
 
 
+def cmd_review(args) -> int:
+    """Review page of the clips by phase and moment, with the suggested system of each."""
+    from pap.io.load import load_match
+    from pap.review import labels as L
+
+    md = load_match(args.match_id, tracking=True)
+    if args.report:
+        print(json.dumps(L.agreement(L.load_labels(L.labels_path(md.match_id))), indent=1))
+        return 0
+    if args.xml:
+        from pap.analysis import formations as F
+        from pap.analysis.clips import match_clips
+        from pap.video.sportscode import Instance, write_xml
+
+        clips = match_clips(md)
+        labels = L.load_labels(L.labels_path(md.match_id)).set_index("clip_id")["label"].to_dict()
+        pre, post = config.get("clips", "pre_s"), config.get("clips", "post_s")
+        inst = []
+        for c in clips.itertuples():
+            label = labels.get(c.clip_id)
+            system = c.suggested if label is None else label
+            inst.append(
+                Instance(
+                    round(max(0.0, c.start_file_s - pre), 3),
+                    round(c.end_file_s + post, 3),
+                    f"{c.team} {c.moment.replace('_', '-')}",
+                    {
+                        "System": "No clear system" if system == L.UNCLEAR else F.display(system),
+                        "Suggested": F.display(c.suggested),
+                        "Reviewed": "no" if label is None else "yes",
+                    },
+                )
+            )
+        print(write_xml(inst, Path(args.xml)))
+        return 0
+    from pap.review.server import serve
+
+    serve(md, port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
 def cmd_clips(args) -> int:
     from pap.io.load import load_match
     from pap.io.manifest import find_manifest
@@ -294,6 +335,14 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--image", help="broadcast image of that instant, shown beside the pitch")
     t.add_argument("--out", help="output PNG path (default outputs/<match>_<team>_tactical_<at>.png)")
     t.set_defaults(func=cmd_tactical)
+
+    r = sub.add_parser("review", help="review page: clips by moment with the suggested system, to confirm or correct")
+    r.add_argument("match_id", type=int)
+    r.add_argument("--port", type=int, default=8765)
+    r.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    r.add_argument("--report", action="store_true", help="print how often the suggestions were right, and stop")
+    r.add_argument("--xml", help="write the clips with their systems as a Sportscode timeline, and stop")
+    r.set_defaults(func=cmd_review)
 
     b = sub.add_parser("broadcast", help="formation lines drawn on the broadcast frame at one video-file time, as PNG")
     b.add_argument("match_id", type=int, nargs="?")

@@ -1,0 +1,162 @@
+"""Clips by moment (pap.analysis.clips), labels and the local review page (pap.review)."""
+
+import json
+import urllib.error
+import urllib.request
+from threading import Thread
+
+import pandas as pd
+import pytest
+from conftest import SPAIN, requires_tracking
+
+from pap import config
+from pap.analysis import clips as C
+from pap.analysis import formations as F
+from pap.review import labels as L
+from pap.review import server as S
+
+
+def _frames(rows):
+    cols = ["video_s", "possession_id", "moment", "formation", "n_players", "n_estimated"]
+    return pd.DataFrame([dict(zip(cols, r)) for r in rows])
+
+
+def test_runs_split_at_possession_moment_and_long_gaps():
+    rows = [(10.0 + 0.2 * i, 1, "build_up", "235", 10, 0) for i in range(5)]  # 10.0-10.8
+    rows += [(11.6, 1, "build_up", "235", 10, 0)]  # 0.8 s gap: bridged
+    rows += [(11.8, 1, "progression", "235", 10, 0), (12.0, 2, "progression", "235", 10, 0)]
+    rows += [(14.0, 2, "progression", "235", 10, 0)]  # 2 s gap: new run
+    assert C.runs(_frames(rows), bridge_gap_s=1.0).tolist() == [1, 1, 1, 1, 1, 1, 2, 3, 4]
+
+
+def test_suggestion_is_the_most_frequent_system():
+    system, share, alts = C.suggest(pd.Series(["2323"] * 6 + ["235"] * 3 + ["244"]))
+    assert system == "2323" and share == pytest.approx(0.6) and alts == [("235", 0.3), ("244", 0.1)]
+
+
+def test_clip_ids_are_stable_and_readable():
+    assert C.clip_id(5, 7, "offensive", 3.0, "finishing", 12.34) == "5-7-offensive-3-finishing-12.3"
+
+
+@requires_tracking
+def test_offensive_clips_of_the_reference_match(final):
+    cl = C.offensive_clips(final, SPAIN)
+    assert list(cl.columns) == C.CLIP_COLUMNS and len(cl) > 100 and cl["clip_id"].is_unique
+    assert set(cl["moment"]) == set(F.MOMENTS) and (cl["seconds"] >= config.get("clips", "min_seconds")).all()
+    assert (cl["start_file_s"] == (cl["start_video_s"] - final.video_offset_s).round(3)).all()
+    assert (
+        cl["start_video_s"].iloc[1:].to_numpy() >= cl["end_video_s"].iloc[:-1].to_numpy() - 1e-6
+    ).all()  # no overlap
+    names = set(F.templates(10)[0]) | set(F.templates(9)[0]) | set(F.templates(8)[0])
+    assert set(cl["suggested"]) <= names and cl["suggested_share"].between(0, 1).all()
+    both = C.match_clips(final)
+    assert set(both["team_id"]) == set(final.teams) and both["start_video_s"].is_monotonic_increasing
+
+
+def _clip(**kw):
+    base = {
+        "clip_id": "1-2-offensive-3-build_up-100",
+        "match_id": 1,
+        "team_id": 2,
+        "team": "Team",
+        "phase": "offensive",
+        "moment": "build_up",
+        "possession_id": 3,
+        "period": "1H",
+        "clock": "1:40",
+        "start_video_s": 10.0,
+        "end_video_s": 16.0,
+        "start_file_s": 10.6,
+        "end_file_s": 16.6,
+        "seconds": 6.0,
+        "frames": 30,
+        "n_players": 10,
+        "suggested": "235",
+        "suggested_share": 0.8,
+        "alternatives": [("2323", 0.2)],
+        "estimated_share": 0.3,
+    }
+    base.update(kw)
+    return base
+
+
+def test_labels_keep_the_latest_and_measure_agreement(tmp_path):
+    path = tmp_path / "labels.csv"
+    a, b = _clip(), _clip(clip_id="1-2-offensive-4-finishing-200", moment="finishing")
+    assert L.save_label(path, a, "2323")["status"] == "corrected"
+    assert L.save_label(path, a, "235")["status"] == "confirmed"  # changed mind: the latest wins
+    assert L.save_label(path, b, L.UNCLEAR)["status"] == L.UNCLEAR
+    current = L.load_labels(path)
+    assert len(current) == 2 and set(current["label"]) == {"235", L.UNCLEAR}
+    s = L.agreement(current)
+    assert s["reviewed"] == 2 and s["confirmed"] == 1 and s["unclear"] == 1 and s["agreement"] == 1.0
+    assert L.agreement(L.load_labels(tmp_path / "none.csv"))["agreement"] is None
+
+
+@pytest.fixture()
+def running(tmp_path):
+    video = tmp_path / "match.mp4"
+    video.write_bytes(bytes(range(256)) * 40)  # 10,240 bytes
+    clips = pd.DataFrame([_clip(), _clip(clip_id="1-2-offensive-5-finishing-300", n_players=9, suggested="234")])
+    app = S.ReviewApp(clips, tmp_path / "labels.csv", video, "Test match")
+    server = S.make_server(app, port=0)
+    Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", app
+    server.shutdown()
+    server.server_close()
+
+
+def _get(url, headers=None):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=10) as r:
+        return r.status, dict(r.headers), r.read()
+
+
+def _post(url, body, header=True):
+    headers = {"Content-Type": "application/json"}
+    if header:
+        headers[S.CLIENT_HEADER] = "1"
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def test_the_page_lists_the_clips_with_their_systems(running):
+    base, _ = running
+    status, _, page = _get(base + "/")
+    assert status == 200 and b"Clip review" in page
+    status, _, body = _get(base + "/api/clips")
+    data = json.loads(body)
+    assert data["video"] and len(data["clips"]) == 2 and data["labels"] == {}
+    assert {"10", "9"} <= set(data["systems"]) and data["display"]["2323"] == "2-3-2-3"
+    first = data["systems"]["10"][0]
+    assert first["in_possession"]  # in-possession structures are offered first
+
+
+def test_the_video_is_served_in_ranges(running):
+    base, _ = running
+    status, headers, body = _get(base + "/video", {"Range": "bytes=100-199"})
+    assert status == 206 and headers["Content-Range"] == "bytes 100-199/10240" and body == bytes(range(100, 200))
+    status, headers, body = _get(base + "/video", {"Range": "bytes=-16"})
+    assert status == 206 and len(body) == 16
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _get(base + "/video", {"Range": "bytes=20000-"})
+    assert e.value.code == 416
+
+
+def test_labels_are_saved_only_when_valid(running, tmp_path):
+    base, app = running
+    cid = "1-2-offensive-5-finishing-300"
+    assert _post(base + "/api/label", {"clip_id": cid, "label": "2323"})[0] == 400  # a ten-player system for nine
+    assert _post(base + "/api/label", {"clip_id": "nope", "label": "234"})[0] == 400
+    assert _post(base + "/api/label", {"clip_id": cid, "label": "234"}, header=False)[0] == 403
+    status, out = _post(base + "/api/label", {"clip_id": cid, "label": "234"})
+    assert status == 200 and out["status"] == "confirmed" and out["summary"]["reviewed"] == 1
+    assert L.load_labels(app.labels_file)["label"].tolist() == ["234"]
+
+
+def test_the_server_listens_on_this_computer_only(running):
+    base, _ = running
+    assert base.startswith("http://127.0.0.1:")

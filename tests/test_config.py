@@ -182,6 +182,7 @@ EXEMPT_LITERALS = {
 }
 # Module-level constants that may hold numbers: regulation, format or technical constants (not thresholds).
 NAMED_CONSTANTS = {
+    "ALTERNATIVES",  # clips: how many alternative systems are listed (display, not a threshold)
     "IN_POSSESSION",
     "_WIDE",
     "_HALF",

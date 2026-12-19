@@ -23,6 +23,7 @@ data/raw/**
 data/video/**
 data/processed/**
 data/cache/
+data/labels/
 !data/**/README.md
 outputs/
 logs/

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip review</title>
+<style>
+  :root { --ink:#1d2433; --mute:#667085; --line:#e4e7ec; --bg:#f6f7f9; --ok:#1f8a4c; --fix:#b54708; --unc:#6941c6; --acc:#1849a9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  header { position: sticky; top: 0; z-index: 2; background: #fff; border-bottom: 1px solid var(--line); padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+  h1 { font-size: 16px; margin: 0; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+  select, button { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: #fff; color: var(--ink); }
+  button { cursor: pointer; }
+  button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  .summary { color: var(--mute); margin-left: auto; }
+  main { padding: 16px 20px 40px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .meta { padding: 8px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .team { font-weight: 600; }
+  .chip { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #eef4ff; color: var(--acc); }
+  .when { color: var(--mute); margin-left: auto; font-variant-numeric: tabular-nums; }
+  video { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; }
+  .novideo { aspect-ratio: 16 / 9; display: grid; place-items: center; color: var(--mute); background: #eef0f3; }
+  .suggest { padding: 10px 12px 4px; }
+  .suggest b { font-size: 18px; }
+  .why { color: var(--mute); font-size: 12px; }
+  .act { padding: 8px 12px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .act select { flex: 1; min-width: 160px; }
+  .status { font-size: 12px; font-weight: 600; }
+  .status.confirmed { color: var(--ok); } .status.corrected { color: var(--fix); } .status.unclear { color: var(--unc); }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 20px; }
+  .empty { color: var(--mute); text-align: center; padding: 60px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Clip review</h1>
+  <div class="filters">
+    <select id="team"><option value="">Both teams</option></select>
+    <select id="moment">
+      <option value="">All moments</option>
+      <option value="build_up">Build-up</option>
+      <option value="progression">Progression</option>
+      <option value="finishing">Finishing</option>
+    </select>
+    <select id="state">
+      <option value="todo">To review</option>
+      <option value="">All clips</option>
+      <option value="confirmed">Confirmed</option>
+      <option value="corrected">Corrected</option>
+      <option value="unclear">Unclear</option>
+    </select>
+  </div>
+  <div class="summary" id="summary"></div>
+</header>
+<main>
+  <div class="grid" id="grid"></div>
+  <div class="pager"><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></div>
+</main>
+<script>
+const PAGE_SIZE = 12;
+const MOMENT = { build_up: "Build-up", progression: "Progression", finishing: "Finishing" };
+let data = null, page = 0, list = [];  // list: the clips of the current filters, fixed until they change
+
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function pct(x) { return Math.round(100 * x) + "%"; }
+function statusOf(clip) {
+  const l = data.labels[clip.clip_id];
+  if (l === undefined) return "";
+  return l === "unclear" ? "unclear" : (l === clip.suggested ? "confirmed" : "corrected");
+}
+function visible() {
+  const team = document.getElementById("team").value, moment = document.getElementById("moment").value;
+  const state = document.getElementById("state").value;
+  return data.clips.filter(c => (!team || String(c.team_id) === team) && (!moment || c.moment === moment) &&
+    (!state || (state === "todo" ? statusOf(c) === "" : statusOf(c) === state)));
+}
+function showSummary(s) {
+  const right = s.agreement === null ? "" : ` · suggestion right in ${s.confirmed} of ${s.confirmed + s.corrected} (${pct(s.agreement)})`;
+  document.getElementById("summary").textContent = `Reviewed ${s.reviewed} of ${data.clips.length}${right}`;
+}
+function player(clip) {
+  if (!data.video) return el("div", { class: "novideo" }, "No video file for this match");
+  const start = Math.max(0, clip.start_file_s - data.pre_s), end = clip.end_file_s + data.post_s;
+  const v = el("video", { controls: "", preload: "none", playsinline: "", src: `/video#t=${start.toFixed(2)},${end.toFixed(2)}` });
+  v.addEventListener("play", () => { if (v.currentTime < start - 0.5 || v.currentTime >= end) v.currentTime = start; });
+  v.addEventListener("timeupdate", () => { if (v.currentTime >= end) v.pause(); });
+  return v;
+}
+async function save(clip, label, statusEl, buttons) {
+  buttons.forEach(b => b.disabled = true);
+  try {
+    const r = await fetch("/api/label", { method: "POST", headers: { "Content-Type": "application/json", "X-PAP-Review": "1" },
+      body: JSON.stringify({ clip_id: clip.clip_id, label }) });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || r.status);
+    data.labels[clip.clip_id] = label;
+    statusEl.className = "status " + out.status;
+    statusEl.textContent = out.status === "confirmed" ? "Confirmed" : out.status === "corrected" ? "Corrected" : "Unclear";
+    showSummary(out.summary);
+  } catch (e) {
+    statusEl.className = "status"; statusEl.textContent = "Not saved: " + e.message;
+  } finally { buttons.forEach(b => b.disabled = false); }
+}
+function card(clip) {
+  const c = el("div", { class: "card" });
+  const meta = el("div", { class: "meta" });
+  meta.append(el("span", { class: "team" }, clip.team), el("span", { class: "chip" }, MOMENT[clip.moment] || clip.moment),
+    el("span", { class: "when" }, `${clip.period} ${clip.clock} · ${clip.seconds.toFixed(1)} s`));
+  c.append(meta, player(clip));
+  const s = el("div", { class: "suggest" });
+  const name = data.display[clip.suggested] || clip.suggested;
+  s.append(el("div", {}, "Suggested system "), el("b", {}, name));
+  const alts = clip.alternatives.map(([k, v]) => `${data.display[k] || k} ${pct(v)}`).join(", ");
+  s.append(el("div", { class: "why" }, `${pct(clip.suggested_share)} of the clip's frames` + (alts ? ` · then ${alts}` : "") +
+    ` · ${pct(clip.estimated_share)} of positions estimated (off camera) · ${clip.n_players} outfield players`));
+  const act = el("div", { class: "act" });
+  const sel = el("select");
+  const current = data.labels[clip.clip_id] ?? clip.suggested;
+  let group = null;
+  for (const sys of data.systems[String(clip.n_players)]) {
+    const label = sys.in_possession ? "In possession" : "Line-up formations";
+    if (!group || group.label !== label) { group = el("optgroup", { label }); sel.append(group); }
+    const o = el("option", { value: sys.name }, sys.display + (sys.name === clip.suggested ? "  (suggested)" : ""));
+    if (sys.name === current) o.selected = true;
+    group.append(o);
+  }
+  const unclear = el("option", { value: "unclear" }, "No clear system");
+  if (current === "unclear") unclear.selected = true;
+  sel.append(unclear);
+  const okBtn = el("button", { class: "primary", title: "The suggested system is right" }, "Confirm suggestion");
+  const saveBtn = el("button", { title: "Save the system chosen in the list" }, "Save choice");
+  const st = el("span", { class: "status " + statusOf(clip) },
+    { confirmed: "Confirmed", corrected: "Corrected", unclear: "Unclear" }[statusOf(clip)] || "");
+  okBtn.onclick = () => { sel.value = clip.suggested; save(clip, clip.suggested, st, [okBtn, saveBtn]); };
+  saveBtn.onclick = () => save(clip, sel.value, st, [okBtn, saveBtn]);
+  act.append(sel, okBtn, saveBtn, st);
+  c.append(s, act);
+  return c;
+}
+function applyFilters() { list = visible(); page = 0; render(); }
+function render() {
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  page = Math.min(page, pages - 1);
+  const grid = document.getElementById("grid");
+  grid.replaceChildren();
+  const slice = list.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  if (!slice.length) grid.append(el("div", { class: "empty" }, "No clips here."));
+  slice.forEach(c => grid.append(card(c)));
+  document.getElementById("page").textContent = `Page ${page + 1} of ${pages} · ${list.length} clips`;
+  document.getElementById("prev").disabled = page === 0;
+  document.getElementById("next").disabled = page >= pages - 1;
+  window.scrollTo(0, 0);
+}
+async function init() {
+  data = await (await fetch("/api/clips")).json();
+  document.getElementById("title").textContent = `Clip review · ${data.title}`;
+  const teams = [...new Map(data.clips.map(c => [c.team_id, c.team])).entries()];
+  for (const [id, name] of teams) document.getElementById("team").append(el("option", { value: String(id) }, name));
+  ["team", "moment", "state"].forEach(id => document.getElementById(id).onchange = applyFilters);
+  document.getElementById("prev").onclick = () => { page--; render(); };
+  document.getElementById("next").onclick = () => { page++; render(); };
+  showSummary(data.summary);
+  applyFilters();
+}
+init();
+</script>
+</body>
+</html>
