@@ -1,10 +1,13 @@
 """Clips of the game by phase and moment, each with a suggested system (input of the review tool).
 
-Phase 'offensive' (implemented): the team's organised offensive phase, cut into one clip per moment
-(build-up, progression, finishing) inside each possession. A clip is a run of frames of one moment in
-one possession; it continues over gaps up to `clips.bridge_gap_s` (frames whose moment is unknown
-because the ball is not tracked, or frames skipped by the formation detection) and is dropped when
-shorter than `clips.min_seconds`. Its suggested system is the formation in use (D-012) on most of its
+Phase 'offensive' (implemented): the team's organised offensive phase, cut into clips by moment
+(build-up, progression, finishing) inside each possession. The moment of each frame is first
+smoothed inside the possession: a stretch shorter than `clips.min_moment_s` (the ball crossing a
+line and coming back) joins the longer neighbouring stretch. A clip is then a run of frames of one
+moment in one possession; it continues over gaps up to `clips.bridge_gap_s` (frames whose moment is
+unknown because the ball is not tracked, or frames skipped by the formation detection) and is
+dropped when shorter than `clips.min_seconds`. A possession gives at most `clips.max_per_moment`
+clips of each moment (the longest). Its suggested system is the formation in use (D-012) on most of its
 frames, with that share, the next alternatives and the share of estimated positions, so that the
 analyst can judge how firm the suggestion is.
 
@@ -66,6 +69,30 @@ def runs(frames: pd.DataFrame, bridge_gap_s: float) -> pd.Series:
     return new.cumsum()
 
 
+def smooth_moments(moments: np.ndarray, times: np.ndarray, min_s: float) -> np.ndarray:
+    """Moments of one possession's frames (in time order) after absorbing every stretch shorter than
+    `min_s` into the longer of its neighbouring stretches, shortest first."""
+    m = np.asarray(moments, dtype=object).copy()
+    t = np.asarray(times, float)
+    dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.0
+    while True:
+        starts = np.flatnonzero(np.r_[True, m[1:] != m[:-1]])
+        if len(starts) <= 1:
+            return m
+        ends = np.r_[starts[1:], len(m)] - 1
+        dur = t[ends] - t[starts] + dt
+        i = int(np.argmin(dur))
+        if dur[i] >= min_s:
+            return m
+        if i == 0:
+            j = 1
+        elif i == len(starts) - 1:
+            j = i - 1
+        else:
+            j = i - 1 if dur[i - 1] >= dur[i + 1] else i + 1
+        m[starts[i] : ends[i] + 1] = m[starts[j]]
+
+
 def suggest(formations: pd.Series):
     """(suggested system, its share of the frames, [(alternative, share), ...])."""
     shares = formations.value_counts(normalize=True, sort=True)
@@ -76,9 +103,12 @@ def suggest(formations: pd.Series):
 def offensive_clips(md: MatchData, team_id: int) -> pd.DataFrame:
     """One clip per moment inside each possession of the team's organised offensive phase."""
     fr = F.formation_frames(md, team_id)
-    fr = fr[fr["moment"].isin(F.MOMENTS)].sort_values("video_s")
+    fr = fr[fr["moment"].isin(F.MOMENTS)].sort_values("video_s").reset_index(drop=True)
     if fr.empty:
         return pd.DataFrame(columns=CLIP_COLUMNS)
+    min_moment = config.get("clips", "min_moment_s")
+    for _, g in fr.groupby("possession_id", sort=False):
+        fr.loc[g.index, "moment"] = smooth_moments(g["moment"].to_numpy(), g["video_s"].to_numpy(), min_moment)
     min_s = config.get("clips", "min_seconds")
     dt = float(np.median(np.diff(fr["video_s"]))) if len(fr) > 1 else 0.0
     clock = md.tracking.frames.set_index("frame")["clock_s"]
@@ -113,7 +143,13 @@ def offensive_clips(md: MatchData, team_id: int) -> pd.DataFrame:
                 "estimated_share": round(float(g["n_estimated"].sum() / g["n_players"].sum()), 3),
             }
         )
-    return pd.DataFrame(rows, columns=CLIP_COLUMNS)
+    out = pd.DataFrame(rows, columns=CLIP_COLUMNS)
+    if out.empty:
+        return out
+    # at most max_per_moment clips of each moment in a possession: the longest, kept in time order
+    rank = out.groupby(["possession_id", "moment"])["seconds"].rank(method="first", ascending=False)
+    out = out[rank <= config.get("clips", "max_per_moment")]
+    return out.sort_values("start_video_s").reset_index(drop=True)
 
 
 PHASES: Dict[str, Callable[[MatchData, int], pd.DataFrame]] = {"offensive": offensive_clips}

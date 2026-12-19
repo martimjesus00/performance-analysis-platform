@@ -109,6 +109,8 @@
   "clips": {
     "_comment": "Review clips (pap.analysis.clips): one clip per moment (build-up, progression, finishing) inside each possession of the organised offensive phase, with the system suggested on most of its frames.",
     "min_seconds": 2.0,
+    "min_moment_s": 3.0,
+    "max_per_moment": 2,
     "bridge_gap_s": 1.0,
     "pre_s": 1.0,
     "post_s": 1.0

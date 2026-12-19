@@ -23,7 +23,15 @@
   .team { font-weight: 600; }
   .chip { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #eef4ff; color: var(--acc); }
   .when { color: var(--mute); margin-left: auto; font-variant-numeric: tabular-nums; }
+  .player { position: relative; background: #000; }
   video { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; }
+  .big { position: absolute; inset: 0 0 38px 0; margin: auto; width: 140px; height: 44px; border: 0; border-radius: 22px;
+         background: rgba(255,255,255,.92); font-weight: 600; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #111; color: #ddd; }
+  .bar button { background: transparent; border: 0; color: #fff; padding: 2px 6px; font-size: 14px; }
+  .track { flex: 1; height: 6px; background: #444; border-radius: 3px; cursor: pointer; position: relative; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #4f8cff; border-radius: 3px; }
+  .clock { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 78px; text-align: right; }
   .novideo { aspect-ratio: 16 / 9; display: grid; place-items: center; color: var(--mute); background: #eef0f3; }
   .suggest { padding: 10px 12px 4px; }
   .suggest b { font-size: 18px; }
@@ -88,13 +96,50 @@ function showSummary(s) {
   const right = s.agreement === null ? "" : ` · suggestion right in ${s.confirmed} of ${s.confirmed + s.corrected} (${pct(s.agreement)})`;
   document.getElementById("summary").textContent = `Reviewed ${s.reviewed} of ${data.clips.length}${right}`;
 }
+let playing = null;  // only one clip plays at a time
 function player(clip) {
   if (!data.video) return el("div", { class: "novideo" }, "No video file for this match");
-  const start = Math.max(0, clip.start_file_s - data.pre_s), end = clip.end_file_s + data.post_s;
-  const v = el("video", { controls: "", preload: "none", playsinline: "", src: `/video#t=${start.toFixed(2)},${end.toFixed(2)}` });
-  v.addEventListener("play", () => { if (v.currentTime < start - 0.5 || v.currentTime >= end) v.currentTime = start; });
-  v.addEventListener("timeupdate", () => { if (v.currentTime >= end) v.pause(); });
-  return v;
+  // The clip is a window of the match video: its own controls show only that window.
+  const start = Math.max(0, clip.start_file_s - data.pre_s), end = clip.end_file_s + data.post_s, len = end - start;
+  const wrap = el("div", { class: "player" });
+  const v = el("video", { preload: "none", playsinline: "" });
+  v.muted = true;  // browsers let muted video start without waiting for a click
+  const big = el("button", { class: "big" }, "\u25B6 Play clip");
+  const bar = el("div", { class: "bar" });
+  const pp = el("button", { title: "Play / pause" }, "\u25B6");
+  const track = el("div", { class: "track" }), fill = el("div", { class: "fill" });
+  const clock = el("span", { class: "clock" }, `0.0 / ${len.toFixed(1)} s`);
+  const again = el("button", { title: "From the start" }, "\u21BA");
+  const sound = el("button", { title: "Sound" }, "\uD83D\uDD07");
+  track.append(fill);
+  bar.append(pp, track, clock, again, sound);
+  wrap.append(v, big, bar);
+  let loaded = false;
+  const at = () => Math.min(Math.max(v.currentTime - start, 0), len);
+  const show = () => { fill.style.width = (100 * at() / len) + "%"; clock.textContent = `${at().toFixed(1)} / ${len.toFixed(1)} s`; };
+  function go(t) {  // play from clip time t
+    if (playing && playing !== v) playing.pause();
+    playing = v; big.style.display = "none";
+    if (!loaded) {
+      loaded = true;
+      v.src = "/video";
+      v.addEventListener("loadedmetadata", () => { v.currentTime = start + t; }, { once: true });
+      v.addEventListener("seeked", () => v.play().catch(() => {}), { once: true });
+      v.load();
+    } else {
+      v.currentTime = start + t;
+      v.play().catch(() => {});
+    }
+  }
+  big.onclick = () => go(0);
+  again.onclick = () => go(0);
+  pp.onclick = () => { if (!loaded) return go(0); if (v.paused) { if (at() >= len - 0.05) go(0); else go(at()); } else v.pause(); };
+  track.onclick = (e) => { const r = track.getBoundingClientRect(); go(len * (e.clientX - r.left) / r.width); };
+  sound.onclick = () => { v.muted = !v.muted; sound.textContent = v.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A"; };
+  v.addEventListener("timeupdate", () => { if (v.currentTime >= end) { v.pause(); v.currentTime = end; } show(); });
+  v.addEventListener("play", () => { pp.textContent = "\u275A\u275A"; });
+  v.addEventListener("pause", () => { pp.textContent = "\u25B6"; });
+  return wrap;
 }
 async function save(clip, label, statusEl, buttons) {
   buttons.forEach(b => b.disabled = true);

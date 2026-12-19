@@ -5,6 +5,7 @@ import urllib.error
 import urllib.request
 from threading import Thread
 
+import numpy as np
 import pandas as pd
 import pytest
 from conftest import SPAIN, requires_tracking
@@ -29,6 +30,16 @@ def test_runs_split_at_possession_moment_and_long_gaps():
     assert C.runs(_frames(rows), bridge_gap_s=1.0).tolist() == [1, 1, 1, 1, 1, 1, 2, 3, 4]
 
 
+def test_short_moments_join_their_longer_neighbour():
+    t = 0.2 * np.arange(50)  # 10 s at 5 Hz
+    m = np.array(["build_up"] * 15 + ["progression"] * 3 + ["build_up"] * 12 + ["progression"] * 20)
+    out = C.smooth_moments(m, t, min_s=3.0)  # the 0.6 s excursion joins the build-up around it
+    assert list(out[:30]) == ["build_up"] * 30 and list(out[30:]) == ["progression"] * 20
+    short_end = C.smooth_moments(m[:40], t[:40], min_s=3.0)  # a 2 s progression at the end joins too
+    assert set(short_end) == {"build_up"}
+    assert list(C.smooth_moments(m[:15], t[:15], 3.0)) == list(m[:15])  # one moment: unchanged
+
+
 def test_suggestion_is_the_most_frequent_system():
     system, share, alts = C.suggest(pd.Series(["2323"] * 6 + ["235"] * 3 + ["244"]))
     assert system == "2323" and share == pytest.approx(0.6) and alts == [("235", 0.3), ("244", 0.1)]
@@ -49,6 +60,8 @@ def test_offensive_clips_of_the_reference_match(final):
     ).all()  # no overlap
     names = set(F.templates(10)[0]) | set(F.templates(9)[0]) | set(F.templates(8)[0])
     assert set(cl["suggested"]) <= names and cl["suggested_share"].between(0, 1).all()
+    per = cl.groupby(["possession_id", "moment"]).size()
+    assert per.max() <= config.get("clips", "max_per_moment")  # one or two clips per moment and possession
     both = C.match_clips(final)
     assert set(both["team_id"]) == set(final.teams) and both["start_video_s"].is_monotonic_increasing
 
@@ -127,6 +140,7 @@ def test_the_page_lists_the_clips_with_their_systems(running):
     base, _, _ = running
     status, _, page = _get(base + "/")
     assert status == 200 and b"Clip review" in page
+    assert b"<video controls" not in page and b"Play clip" in page  # each clip has its own window controls
     status, _, body = _get(base + "/api/clips")
     data = json.loads(body)
     assert data["video"] and len(data["clips"]) == 2 and data["labels"] == {}

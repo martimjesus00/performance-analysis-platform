@@ -119,6 +119,8 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
     },
     "clips": {
         "min_seconds": (NUM, "shorter stretches of one moment give no clip (s)"),
+        "min_moment_s": (NUM, "inside a possession, a moment shorter than this joins the longer neighbouring one (s)"),
+        "max_per_moment": (NUM, "clips of one moment in one possession at most (the longest are kept)"),
         "bridge_gap_s": (NUM, "a clip continues over a gap this long without frames of its moment (s)"),
         "pre_s": (NUM, "the review page plays this much before a clip (s)"),
         "post_s": (NUM, "the review page plays this much after a clip (s)"),
