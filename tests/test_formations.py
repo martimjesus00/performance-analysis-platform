@@ -177,3 +177,11 @@ def test_reference_match_frame_by_frame(final):
     pd.testing.assert_frame_equal(fr, F.formation_frames(final, 1598))  # cached copy, same result
     only = F.formation_frames(final, 1598, moments=["finishing"])
     assert len(only) and set(only["moment"]) == {"finishing"}
+
+
+def test_structures_with_fewer_players_keep_their_lines():
+    nine = F.in_possession_structures(9)
+    assert {(1, 3, 5), (2, 2, 5), (2, 3, 4)} <= set(nine) and all(sum(x) == 9 for x in nine)
+    assert all(sum(x) == 8 for x in F.in_possession_structures(8))
+    names, _, _ = F.templates(9)
+    assert "234" in names and "2142" in names  # two at the back with the wide players high

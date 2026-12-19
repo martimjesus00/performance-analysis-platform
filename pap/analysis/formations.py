@@ -10,7 +10,8 @@ frame's shape; it also gives every player a position label (LB, CM, ...).
 
 Templates: every mplsoccer formation (aliases with identical positions, such as '433' and '41221',
 are kept once, under the shorter name) plus the in-possession structures that list lacks
-(IN_POSSESSION). Scaling (`formations.scaling`): 'joint' (default) is EFPI as published, all templates
+(IN_POSSESSION; with fewer outfield players after a dismissal, the same structures with one player
+fewer in a line, `in_possession_structures`). Scaling (`formations.scaling`): 'joint' (default) is EFPI as published, all templates
 stretched with the same factors; 'per_template' stretches each template on its own (kept for
 comparison: no advantage was measured on shapes not built from it).
 
@@ -25,7 +26,7 @@ progress) are skipped. Thresholds: `config/settings.json` -> `formations`.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Dict, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -109,6 +110,22 @@ def in_possession_template(lines: Sequence[int]):
     return np.array(coords), np.array(labels)
 
 
+def in_possession_structures(n_players: int) -> List[Tuple[int, ...]]:
+    """In-possession structures with `n_players` outfield players: IN_POSSESSION for ten; with fewer
+    (a player sent off), each structure of one more player minus one player from a line of two or
+    more, so that a ten-player structure keeps its lines (2-3-5 gives 1-3-5, 2-2-5 and 2-3-4)."""
+    if n_players >= OUTFIELD_MAX:
+        return [lines for lines in IN_POSSESSION if sum(lines) == n_players]
+    out: List[Tuple[int, ...]] = []
+    for lines in in_possession_structures(n_players + 1):
+        for i, n in enumerate(lines):
+            if n >= 2:
+                fewer = lines[:i] + (n - 1,) + lines[i + 1 :]
+                if fewer not in out:
+                    out.append(fewer)
+    return out
+
+
 def same_shape(a: np.ndarray, b: np.ndarray) -> bool:
     """Do two templates have the same set of positions (in any slot order)?"""
     ka, kb = np.round(np.asarray(a, float), 3), np.round(np.asarray(b, float), 3)
@@ -126,9 +143,9 @@ def templates(n_players: int):
     forms = Formations(pitch_length=config.get("pitch", "length"), pitch_width=config.get("pitch", "width"))
     coords = dict(forms.get_formation_positions_left_to_right()[n_players])
     labels = dict(forms.get_formation_labels_left_to_right()[n_players])
-    for lines in IN_POSSESSION:
+    for lines in in_possession_structures(n_players):
         name = "".join(map(str, lines))
-        if sum(lines) == n_players and name not in coords:
+        if name not in coords:
             coords[name], labels[name] = in_possession_template(lines)
     names = []
     # mplsoccer has aliases with identical positions (e.g. '433' and '41221'): keep the shorter name
