@@ -40,9 +40,10 @@ def spain_instant(final):
 
 @requires_tracking
 def test_the_sync_check_finds_the_offset(final, spain_instant):
-    t, file_s = spain_instant
-    found = broadcast.estimate_offset(final, _calibration(), _frame_with_players(final, t), file_s)
-    assert found["best_offset_s"] == pytest.approx(TRUE_OFFSET, abs=0.081)
+    t, _ = spain_instant
+    true = final.video_offset_s + 0.48  # away from the match's offset, inside the search window
+    found = broadcast.estimate_offset(final, _calibration(), _frame_with_players(final, t), t - true)
+    assert found["best_offset_s"] == pytest.approx(true, abs=0.081)
     assert found["best_score"] > found["current_score"] and found["players"] >= 15
 
 

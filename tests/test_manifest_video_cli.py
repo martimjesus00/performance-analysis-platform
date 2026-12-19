@@ -171,7 +171,10 @@ def test_cli_clips_xml(tmp_path, final_events):
     assert json.loads(out)["instances"] == len(inst) == n_shots
     goals = [i for i in inst if i.labels.get("Outcome") == "goal"]
     assert len(goals) == 1 and goals[0].labels["Period"] == "2E"
-    assert goals[0].start == pytest.approx(7283.117 - 4.0, abs=0.01)
+    offset = json.loads((ROOT / "data" / "manifests" / f"{FINAL_ID}.json").read_text(encoding="utf-8"))["video"][
+        "offset_s"
+    ]
+    assert goals[0].start == pytest.approx(7283.117 - 4.0 - offset, abs=0.01)  # file time = video time - offset
 
 
 # ------------------------------------------------------------------ ingestion script

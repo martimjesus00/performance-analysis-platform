@@ -91,15 +91,17 @@ def load_match(
             md.notes.append("No tracking file: structure, pressure and runs are not available.")
 
     vp = Path(video_path) if video_path else find_video_file(md.match_id)
+    video_meta = (manifest or {}).get("video") or {}
     if vp is not None and vp.exists():
         md.video_path = str(vp)
-        video_meta = (manifest or {}).get("video") or {}
-        if video_offset_s is not None:
-            md.video_offset_s = float(video_offset_s)
-        else:
-            md.video_offset_s = float(video_meta.get("offset_s", 0.0))
-            if video_meta.get("offset_status", "unverified") == "unverified":
-                md.notes.append("Video offset unverified: clip timings may be shifted.")
+    # the offset belongs to the match's video, so it applies even where the file is not present
+    # (frames extracted elsewhere, timelines written for the analyst's copy of the video)
+    if video_offset_s is not None:
+        md.video_offset_s = float(video_offset_s)
+    elif md.video_path or video_meta:
+        md.video_offset_s = float(video_meta.get("offset_s", 0.0))
+        if video_meta.get("offset_status", "unverified") == "unverified":
+            md.notes.append("Video offset unverified: clip timings may be shifted.")
     md.set_piece_rules = resolve_mode(set_piece_rules)
     annotate_events(md)
     return md

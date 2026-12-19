@@ -52,9 +52,9 @@
     "resolution": "1920x1080",
     "codec": "h264 + aac",
     "duration_s": 8452.904,
-    "offset_s": 0.0,
-    "offset_status": "verified_visual",
-    "offset_tolerance_s": 1.0,
+    "offset_s": -0.6,
+    "offset_status": "verified_frame",
+    "offset_tolerance_s": 0.2,
     "offset_evidence": [
       {"event": "1H kick-off (Argentina pass)", "video_s": 1.0, "still": "data/processed/video_checks/offset_t1.0.jpg",
        "visible": "players in kick-off positions, ball at the centre spot; Spain in the left half"},
@@ -65,9 +65,13 @@
       {"event": "Goal, Ferran Torres shot (2E 105:39)", "video_s": 7283.117, "still": "data/processed/video_checks/offset_t7283.1.jpg",
        "visible": "the shooter sliding in at the near post just after the strike, goalkeeper at the near post"},
       {"event": "Goal + 1.9 s", "video_s": 7285.0, "still": "data/processed/video_checks/offset_t7285.0.jpg",
-       "visible": "Spain players celebrating, goalkeeper on the ground inside the goal"}
+       "visible": "Spain players celebrating, goalkeeper on the ground inside the goal"},
+      {"event": "Calibrated frame, 1E 100:42 (Spain in the opponent's box)", "video_s": 6801.74, "file_s": 6802.34,
+       "visible": "ball and six identified players match the projected tracking at offset -0.62 s (median 13 px; 46 px at offset 0)"},
+      {"event": "Calibrated frame, 2H 75:36 (Spain building up)", "video_s": 4791.24, "file_s": 4791.84,
+       "visible": "projected rings at offset -0.6 s sit at the feet of the Spain players"}
     ],
-    "offset_note": "Video duration equals the tracking timeline (8452.9 s). Stills confirm offset 0 within about 1 s; a frame-accurate check in Sportscode is optional."
+    "offset_note": "Video duration equals the tracking timeline (8452.9 s); stills confirmed offset 0 within about 1 s. Frame-level check (2026-12-13, approved by the owner 2026-12-19): on calibrated broadcast frames (pap.video.camera) the tracked players and the ball project onto the players in the image when the tracking is read 0.6 s earlier than the file time (manual ball and feet matches on the 1E frame: -0.62 s; sync check from the players: -0.66 s on the 1E frame, -0.36 to -0.62 s on the 2H frame). Hence offset -0.6 s (file_s = video_s + 0.6); the event stills above stay consistent with it within their 1 s tolerance."
   },
   "orientation": {
     "source": "directions.json; confirmed by the tracking kick-off positions and by the kick-off stills",
