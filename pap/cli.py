@@ -228,16 +228,19 @@ def cmd_review(args) -> int:
     from pap.review import labels as L
 
     md = load_match(args.match_id, tracking=True)
+    labels_file = Path(args.labels) if args.labels else L.labels_path(md.match_id)
+    if args.report or args.xml:
+        from pap.analysis.clips import match_clips
+
+        clips = match_clips(md)
     if args.report:
-        print(json.dumps(L.agreement(L.load_labels(L.labels_path(md.match_id))), indent=1))
+        print(json.dumps(L.agreement(L.load_labels(labels_file), clip_ids=clips["clip_id"]), indent=1))
         return 0
     if args.xml:
         from pap.analysis import formations as F
-        from pap.analysis.clips import match_clips
         from pap.video.sportscode import Instance, write_xml
 
-        clips = match_clips(md)
-        labels = L.load_labels(L.labels_path(md.match_id)).set_index("clip_id")["label"].to_dict()
+        labels = L.load_labels(labels_file).set_index("clip_id")["label"].to_dict()
         pre, post = config.get("clips", "pre_s"), config.get("clips", "post_s")
         inst = []
         for c in clips.itertuples():
@@ -259,7 +262,7 @@ def cmd_review(args) -> int:
         return 0
     from pap.review.server import serve
 
-    serve(md, port=args.port, open_browser=not args.no_browser)
+    serve(md, port=args.port, open_browser=not args.no_browser, video=args.video, labels_file=labels_file)
     return 0
 
 
@@ -342,6 +345,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-browser", action="store_true", help="do not open the browser")
     r.add_argument("--report", action="store_true", help="print how often the suggestions were right, and stop")
     r.add_argument("--xml", help="write the clips with their systems as a Sportscode timeline, and stop")
+    r.add_argument("--video", help="the match video, if it is not in data/video/<match>/")
+    r.add_argument("--labels", help="labels file (default data/labels/<match>_systems.csv)")
     r.set_defaults(func=cmd_review)
 
     b = sub.add_parser("broadcast", help="formation lines drawn on the broadcast frame at one video-file time, as PNG")

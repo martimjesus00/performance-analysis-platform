@@ -39,8 +39,9 @@ def systems(n_players: int) -> List[Dict]:
 class ReviewApp:
     """Clips, systems and labels of one match, independent of the web layer."""
 
-    def __init__(self, clips: pd.DataFrame, labels_file: Path, video: Optional[Path], title: str):
+    def __init__(self, clips: pd.DataFrame, labels_file: Path, video: Optional[Path], title: str, rules: str = ""):
         self.clips = clips.set_index("clip_id", drop=False)
+        self.rules = rules
         self.labels_file = Path(labels_file)
         self.video = Path(video) if video else None
         self.title = title
@@ -49,6 +50,7 @@ class ReviewApp:
 
     def payload(self) -> Dict:
         labels = L.load_labels(self.labels_file)
+        labels = labels[labels["clip_id"].isin(self.clips.index)]  # labels of clips that still exist
         clips = self.clips.copy()
         clips["alternatives"] = clips["alternatives"].map(lambda a: [[k, s] for k, s in a])
         return {
@@ -71,77 +73,116 @@ class ReviewApp:
         if label not in allowed:
             raise ValueError("unknown system for this number of players")
         with self.lock:
-            row = L.save_label(self.labels_file, clip, label)
-            summary = L.agreement(L.load_labels(self.labels_file))
+            row = L.save_label(self.labels_file, clip, label, rules=self.rules)
+            summary = L.agreement(L.load_labels(self.labels_file), clip_ids=self.clips.index)
         return {"ok": True, "status": row["status"], "summary": summary}
 
 
 def _handler(app: ReviewApp):
     class Handler(BaseHTTPRequestHandler):
         server_version = "pap-review"
+        protocol_version = "HTTP/1.1"  # keep-alive and byte ranges as browsers expect for video
 
         def log_message(self, *args):  # quiet console
             pass
 
-        def _send(self, status: int, body: bytes, ctype: str) -> None:
+        def _common_headers(self) -> None:
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+
+        def _send(self, status: int, body: bytes, ctype: str, head: bool = False) -> None:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self._common_headers()
             self.end_headers()
-            self.wfile.write(body)
+            if not head:
+                self.wfile.write(body)
 
         def _json(self, status: int, obj) -> None:
             self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
 
-        def do_GET(self):  # noqa: N802 (http.server naming)
+        def _local(self) -> bool:
+            """Only pages of this server may talk to it (defence against DNS rebinding)."""
+            port = self.server.server_address[1]
+            if self.headers.get("Host") in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+                return True
+            self.close_connection = True
+            self._json(403, {"error": "forbidden host"})
+            return False
+
+        def _get(self, head: bool) -> None:
+            if not self._local():
+                return
             path = self.path.split("?", 1)[0]
             if path == "/":
-                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8", head)
             elif path == "/api/clips":
-                self._json(200, app.payload())
+                self._send(200, json.dumps(app.payload()).encode("utf-8"), "application/json", head)
             elif path == "/video":
-                self._video()
+                self._video(head)
             else:
-                self._json(404, {"error": "not found"})
+                self._send(404, b'{"error": "not found"}', "application/json", head)
+
+        def do_GET(self):  # noqa: N802 (http.server naming)
+            self._get(head=False)
+
+        def do_HEAD(self):  # noqa: N802
+            self._get(head=True)
 
         def do_POST(self):  # noqa: N802
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 < length <= MAX_BODY:
+                self.close_connection = True  # the body is not read: do not reuse the connection
+                return self._json(413 if length > MAX_BODY else 400, {"error": "bad request"})
+            raw = self.rfile.read(length)  # always read, so the connection stays usable
+            if not self._local():
+                return
             if self.path != "/api/label" or self.headers.get(CLIENT_HEADER) != "1":
                 return self._json(403, {"error": "forbidden"})
-            length = int(self.headers.get("Content-Length") or 0)
-            if not 0 < length <= MAX_BODY:
-                return self._json(400, {"error": "bad request"})
             try:
-                body = json.loads(self.rfile.read(length))
+                body = json.loads(raw)
                 self._json(200, app.label(str(body["clip_id"]), str(body["label"])))
             except (ValueError, KeyError, TypeError) as e:
                 self._json(400, {"error": str(e)})
 
-        def _video(self) -> None:
+        @staticmethod
+        def _range(header: Optional[str], size: int):
+            """(start, end) of a single byte range, None to send the whole file (no, malformed or
+            multiple ranges are ignored, as HTTP allows), or 'unsatisfiable'."""
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", (header or "").strip())
+            if not m or not (m.group(1) or m.group(2)):
+                return None
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+                if m.group(2) and int(m.group(2)) < start:
+                    return None
+                return "unsatisfiable" if start >= size else (start, end)
+            n = int(m.group(2))
+            return "unsatisfiable" if n == 0 else (max(0, size - n), size - 1)
+
+        def _video(self, head: bool = False) -> None:
             if app.video is None or not app.video.exists():
-                return self._json(404, {"error": "no video for this match"})
+                return self._send(404, b'{"error": "no video for this match"}', "application/json", head)
             size = app.video.stat().st_size
-            start, end, status = 0, size - 1, 200
-            rng = self.headers.get("Range")
-            if rng:
-                m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng.strip())
-                if not m or not (m.group(1) or m.group(2)):
-                    return self._range_error(size)
-                if m.group(1):
-                    start = int(m.group(1))
-                    end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
-                else:  # the last N bytes
-                    start = max(0, size - int(m.group(2)))
-                if start > end:
-                    return self._range_error(size)
-                status = 206
+            rng = self._range(self.headers.get("Range"), size)
+            if rng == "unsatisfiable":
+                return self._range_error(size)
+            start, end, status = (0, size - 1, 200) if rng is None else (rng[0], rng[1], 206)
             self.send_response(status)
             self.send_header("Content-Type", "video/mp4")
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(end - start + 1))
             if status == 206:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self._common_headers()
             self.end_headers()
+            if head:
+                return
             try:
                 with app.video.open("rb") as f:
                     f.seek(start)
@@ -159,6 +200,7 @@ def _handler(app: ReviewApp):
             self.send_response(416)
             self.send_header("Content-Range", f"bytes */{size}")
             self.send_header("Content-Length", "0")
+            self._common_headers()
             self.end_headers()
 
     return Handler
@@ -171,12 +213,21 @@ def make_server(app: ReviewApp, port: int = DEFAULT_PORT) -> ThreadingHTTPServer
     return server
 
 
-def serve(md, port: int = DEFAULT_PORT, open_browser: bool = True, phases=("offensive",)) -> None:
+def serve(
+    md,
+    port: int = DEFAULT_PORT,
+    open_browser: bool = True,
+    phases=("offensive",),
+    video: Optional[Path] = None,
+    labels_file: Optional[Path] = None,
+) -> None:
     """Build the clips of `md`, start the review page and keep serving until Ctrl+C."""
     from pap.analysis.clips import match_clips
 
     clips = match_clips(md, phases)
-    app = ReviewApp(clips, L.labels_path(md.match_id), Path(md.video_path) if md.video_path else None, md.label)
+    video = Path(video) if video else (Path(md.video_path) if md.video_path else None)
+    labels_file = Path(labels_file) if labels_file else L.labels_path(md.match_id)
+    app = ReviewApp(clips, labels_file, video, md.label, rules=str(md.set_piece_rules))
     server = make_server(app, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"{len(clips)} clips · labels in {app.labels_file} · open {url} · stop with Ctrl+C")

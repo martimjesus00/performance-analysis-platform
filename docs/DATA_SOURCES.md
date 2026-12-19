@@ -26,4 +26,4 @@ Each match is described by `data/manifests/<match_id>.json` (files, sizes, check
 - Ingestion path: `pap/io/clickhouse.py` (named columns, `match_id` filter, row cap, timeouts from `config/settings.json`). Exploration: MCP server `clickhouse` (read-only; queries checked by the PreToolUse hook). Column aliases are not yet verified against a live schema.
 
 ## Reference match: World Cup 2026 final (Wyscout 5828004)
-Spain 1-0 Argentina a.e.t. (Ferrán Torres, second half of extra time). Argentina had no shot in the first 90 minutes; E. Fernández was sent off at 92:23 (video 5798.7 s). Events (2,178), tracking (211,300 frames) and video (8,452.9 s, 1080p60) share one clock; video offset verified visually (0 ± 1 s).
+Spain 1-0 Argentina a.e.t. (Ferrán Torres, second half of extra time). Argentina had no shot in the first 90 minutes; E. Fernández was sent off at 92:23 (video 5798.7 s). Events (2,178), tracking (211,300 frames) and video (8,452.9 s, 1080p60) share one clock; video offset -0.6 s, verified at frame level on calibrated broadcast frames (the tracking matches the image 0.6 s before the file time; earlier stills: 0 ± 1 s).

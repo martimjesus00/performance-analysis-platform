@@ -196,3 +196,12 @@ def test_ingest_script_copies_write_once(tmp_path):
     assert not (copied.stat().st_mode & 0o222), "raw copies must be read-only"
     again = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     assert again.returncode != 0 and "already exists" in (again.stderr + again.stdout)
+
+
+@requires_final
+def test_the_manifest_offset_applies_without_the_video_file(tmp_path):
+    from pap.io.load import load_match
+
+    md = load_match(FINAL_ID, tracking=False, video_path=tmp_path / "absent.mp4")
+    assert md.video_path is None or not Path(md.video_path).exists()
+    assert md.video_offset_s == pytest.approx(-0.6)  # file time = video time + 0.6 s

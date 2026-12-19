@@ -27,6 +27,7 @@ LABEL_COLUMNS = [
     "label",
     "status",
     "model",
+    "rules",
     "labelled_at",
 ]
 UNCLEAR = "unclear"  # the analyst sees no clear system in the clip
@@ -39,12 +40,16 @@ def labels_path(match_id: int) -> Path:
 
 
 def model_tag() -> str:
-    """Settings of the formation detection that made the suggestions."""
-    return f"efpi-{config.get('formations', 'scaling')}-t{config.get('formations', 'change_threshold')}"
+    """Settings of the formation detection and of the clips that made the suggestions."""
+    return (
+        f"efpi-{config.get('formations', 'scaling')}-t{config.get('formations', 'change_threshold')}"
+        f"-clips-{config.get('clips', 'min_seconds')}-{config.get('clips', 'bridge_gap_s')}"
+    )
 
 
-def save_label(path: Path, clip: Dict, label: str) -> Dict:
-    """Append the analyst's label for `clip` (a clips row) and return the stored row."""
+def save_label(path: Path, clip: Dict, label: str, rules: str = "") -> Dict:
+    """Append the analyst's label for `clip` (a clips row) and return the stored row; `rules` names
+    the set-piece rules in use, which shape the organised phases and therefore the clips."""
     status = UNCLEAR if label == UNCLEAR else "confirmed" if label == clip["suggested"] else "corrected"
     row = {k: clip.get(k) for k in LABEL_COLUMNS if k in clip}
     row.update(
@@ -52,6 +57,7 @@ def save_label(path: Path, clip: Dict, label: str) -> Dict:
             "label": label,
             "status": status,
             "model": model_tag(),
+            "rules": rules,
             "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
     )
@@ -75,8 +81,11 @@ def load_labels(path: Path) -> pd.DataFrame:
     return df.drop_duplicates("clip_id", keep="last").reset_index(drop=True)
 
 
-def agreement(labels: pd.DataFrame) -> Dict:
-    """How often the suggested system was right, overall, by moment and by team."""
+def agreement(labels: pd.DataFrame, clip_ids=None) -> Dict:
+    """How often the suggested system was right, overall, by moment and by team; with `clip_ids`,
+    only labels of those clips count (clips change when their settings or the set-piece rules do)."""
+    if clip_ids is not None:
+        labels = labels[labels["clip_id"].isin(set(clip_ids))]
     judged = labels[labels["status"].isin(["confirmed", "corrected"])]
 
     def rate(df):

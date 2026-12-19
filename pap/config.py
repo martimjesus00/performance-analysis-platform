@@ -108,6 +108,15 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "timeline_gap_steps": (NUM, "a gap longer than this many sampling steps ends a timeline segment"),
         "max_gap_s": (NUM, "a view of a requested instant uses the formation frame at most this far from it (s)"),
     },
+    "calibration": {
+        "on_line_px": (NUM, "a projected marking point is on a line when a line pixel is this close (px)"),
+        "min_on_line": (NUM, "share of the visible marking points that must be on a line"),
+        "min_marking_on_line": (NUM, "share each marking (with enough visible points) must have on a line"),
+        "min_marking_points": (NUM, "visible points from which a marking is checked on its own"),
+        "max_landmark_shift_px": (NUM, "the refined calibration may move a picked landmark this far at most (px)"),
+        "sync_search_s": (NUM, "the sync check searches the video offset this far around the match's offset (s)"),
+        "sync_smooth_steps": (NUM, "sync scores are averaged over this many neighbouring tracking frames"),
+    },
     "clips": {
         "min_seconds": (NUM, "shorter stretches of one moment give no clip (s)"),
         "bridge_gap_s": (NUM, "a clip continues over a gap this long without frames of its moment (s)"),

@@ -126,3 +126,12 @@ def test_mislabelled_landmarks_are_refused():
     )
     with pytest.raises(camera.CalibrationError):
         camera.calibrate(rgb, swapped)
+
+
+def test_mirrored_landmarks_are_refused():
+    rgb = _frame(H_TRUE)
+    uv = _pixels(H_TRUE, PICKS)
+    mirrored = {n.replace("right_", "left_"): tuple(p) for n, p in zip(PICKS, uv)}  # the other end's names
+    with pytest.raises(camera.CalibrationError, match="mirrored"):
+        camera.calibrate(rgb, mirrored)
+    assert camera.orientation(H_TRUE, (36.0, 0.0)) < 0  # a real camera

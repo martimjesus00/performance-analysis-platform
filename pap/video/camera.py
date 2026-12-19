@@ -49,13 +49,8 @@ GRASS_CLOSING = 6
 # where the first estimate is good, lets the far markings come within reach stage by stage.
 STAGES = ((60.0, 80.0, 250.0), (25.0, 40.0, 500.0), (12.0, 25.0, np.inf))
 CONTROL_POINTS = ((0.2, 0.35), (0.8, 0.35), (0.8, 0.9), (0.2, 0.9))  # image fractions (x, y)
-# Acceptance: share of visible marking points within ON_LINE_PX of a line pixel, overall and per
-# marking (a marking with at least MIN_MARKING_POINTS visible points), and landmark consistency.
-ON_LINE_PX = 3.0
-MIN_ON_LINE = 0.6
-MIN_MARKING_ON_LINE = 0.25
-MIN_MARKING_POINTS = 40
-MAX_LANDMARK_SHIFT_PX = 30.0
+# Acceptance (config 'calibration'): share of visible marking points on a line pixel, overall and
+# per marking, landmark consistency, and orientation (mirrored landmarks are refused).
 MIN_SINGULAR_RATIO = 1e-6  # DLT: second-smallest / largest singular value (degenerate landmarks)
 
 
@@ -251,7 +246,7 @@ def quality(H: np.ndarray, mask: np.ndarray) -> Dict:
         n = int(inside.sum())
         if n == 0:
             continue
-        on = int((d[inside] <= ON_LINE_PX).sum())
+        on = int((d[inside] <= config.get("calibration", "on_line_px")).sum())
         per[name] = {"points": n, "on_line": round(on / n, 3)}
         on_all, n_all = on_all + on, n_all + n
     return {"visible_points": n_all, "on_line": round(on_all / n_all, 3) if n_all else 0.0, "markings": per}
@@ -270,7 +265,7 @@ def refine(
     uv, front = project(H, all_pts)
     keep = _in_image(uv, front, width, height, margin=0.05 * width)
     all_pts, uv = all_pts[keep], uv[keep]
-    if len(all_pts) < MIN_MARKING_POINTS:
+    if len(all_pts) < config.get("calibration", "min_marking_points"):
         raise CalibrationError("too few pitch markings in view to refine the calibration")
     if anchors is None:
         near = np.zeros(len(all_pts))
@@ -281,7 +276,7 @@ def refine(
     ctrl_world = to_pitch(H, ctrl_img)
     for cap, prior, radius in STAGES:
         pts = all_pts[near <= radius]
-        if len(pts) < MIN_MARKING_POINTS:
+        if len(pts) < config.get("calibration", "min_marking_points"):
             continue
         scale = 10.0 / np.sqrt(len(pts))
         c0 = project(H, ctrl_world)[0].ravel()
@@ -291,6 +286,8 @@ def refine(
             d, _ = _distances(dist, Hc, pts, cap)
             return np.r_[d * scale, (c - c0) / prior]
 
+        # unbounded robust fit: bounding the control points lost real calibrations in tests; a fit
+        # that drifts away is caught by the acceptance checks (landmark shift, markings on lines)
         sol = optimize.least_squares(residuals, c0, loss="soft_l1", f_scale=0.5, diff_step=1e-3, max_nfev=400)
         H = homography_from_points(ctrl_world, sol.x.reshape(4, 2))
     return H
@@ -322,24 +319,39 @@ class Calibration:
         return cls(**json.loads(Path(path).read_text(encoding="utf-8")))
 
 
+def orientation(H: np.ndarray, xy: Tuple[float, float]) -> float:
+    """Determinant of the projection's Jacobian at pitch point `xy`: negative for a real camera
+    (main, reverse-angle or behind the goal), positive when the pitch is seen mirrored, as when
+    every landmark is named after the opposite end or touchline (the markings are symmetric)."""
+    x, y = xy
+    eps = 0.5
+    uv, _ = project(H, np.array([[x, y], [x + eps, y], [x, y + eps]]))
+    j = np.c_[uv[1] - uv[0], uv[2] - uv[0]] / eps
+    return float(np.linalg.det(j))
+
+
 def _check(H: np.ndarray, q: Dict, picked: Dict[str, Tuple[float, float]]) -> None:
     shifts = {}
     for name, (u, v) in picked.items():
         uv, front = project(H, np.array([landmark_point(name)]))
         shifts[name] = float(np.hypot(uv[0, 0] - u, uv[0, 1] - v)) if front[0] else np.inf
-    bad = {k: round(s, 1) for k, s in shifts.items() if s > MAX_LANDMARK_SHIFT_PX}
+    bad = {k: round(s, 1) for k, s in shifts.items() if s > config.get("calibration", "max_landmark_shift_px")}
     poor = {
         k: m["on_line"]
         for k, m in q["markings"].items()
-        if m["points"] >= MIN_MARKING_POINTS and m["on_line"] < MIN_MARKING_ON_LINE
+        if m["points"] >= config.get("calibration", "min_marking_points")
+        and m["on_line"] < config.get("calibration", "min_marking_on_line")
     }
     problems = []
-    if q["on_line"] < MIN_ON_LINE:
+    centre = tuple(np.mean([landmark_point(k) for k in picked], axis=0))
+    if orientation(H, centre) >= 0:
+        problems.append("the landmarks are mirrored: check left/right and far/near in their names")
+    if q["on_line"] < config.get("calibration", "min_on_line"):
         problems.append(f"only {q['on_line']:.0%} of the visible marking points lie on the lines")
     if poor:
         problems.append(f"markings off the lines: {poor}")
     if bad:
-        problems.append(f"landmarks moved more than {MAX_LANDMARK_SHIFT_PX:.0f}px: {bad}")
+        problems.append(f"landmarks moved more than {config.get('calibration', 'max_landmark_shift_px'):.0f}px: {bad}")
     if problems:
         raise CalibrationError("; ".join(problems))
 

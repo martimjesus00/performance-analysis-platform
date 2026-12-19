@@ -101,7 +101,7 @@ def running(tmp_path):
     app = S.ReviewApp(clips, tmp_path / "labels.csv", video, "Test match")
     server = S.make_server(app, port=0)
     Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}", app
+    yield f"http://127.0.0.1:{server.server_address[1]}", app, server
     server.shutdown()
     server.server_close()
 
@@ -124,7 +124,7 @@ def _post(url, body, header=True):
 
 
 def test_the_page_lists_the_clips_with_their_systems(running):
-    base, _ = running
+    base, _, _ = running
     status, _, page = _get(base + "/")
     assert status == 200 and b"Clip review" in page
     status, _, body = _get(base + "/api/clips")
@@ -136,7 +136,7 @@ def test_the_page_lists_the_clips_with_their_systems(running):
 
 
 def test_the_video_is_served_in_ranges(running):
-    base, _ = running
+    base, _, _ = running
     status, headers, body = _get(base + "/video", {"Range": "bytes=100-199"})
     assert status == 206 and headers["Content-Range"] == "bytes 100-199/10240" and body == bytes(range(100, 200))
     status, headers, body = _get(base + "/video", {"Range": "bytes=-16"})
@@ -147,7 +147,7 @@ def test_the_video_is_served_in_ranges(running):
 
 
 def test_labels_are_saved_only_when_valid(running, tmp_path):
-    base, app = running
+    base, app, _ = running
     cid = "1-2-offensive-5-finishing-300"
     assert _post(base + "/api/label", {"clip_id": cid, "label": "2323"})[0] == 400  # a ten-player system for nine
     assert _post(base + "/api/label", {"clip_id": "nope", "label": "234"})[0] == 400
@@ -158,5 +158,51 @@ def test_labels_are_saved_only_when_valid(running, tmp_path):
 
 
 def test_the_server_listens_on_this_computer_only(running):
-    base, _ = running
-    assert base.startswith("http://127.0.0.1:")
+    base, _, server = running
+    assert server.server_address[0] == "127.0.0.1"
+    with pytest.raises(urllib.error.HTTPError) as e:  # a page served under another name (DNS rebinding)
+        _get(base + "/api/clips", {"Host": "evil.example"})
+    assert e.value.code == 403
+
+
+def test_range_edge_cases(running):
+    base, _, _ = running
+    status, headers, body = _get(base + "/video", {"Range": "bytes=10000-20000"})  # end beyond the file
+    assert status == 206 and headers["Content-Range"] == "bytes 10000-10239/10240" and len(body) == 240
+    for ignored in ("bytes=200-100", "bytes=0-1,5-9", "items=0-1"):  # served whole, as HTTP allows
+        status, _, body = _get(base + "/video", {"Range": ignored})
+        assert status == 200 and len(body) == 10240
+    req = urllib.request.Request(base + "/video", method="HEAD")
+    with urllib.request.urlopen(req, timeout=10) as r:
+        assert r.status == 200 and r.headers["Content-Length"] == "10240" and r.read() == b""
+
+
+def test_labels_of_clips_that_no_longer_exist_do_not_count(running):
+    base, app, _ = running
+    L.save_label(app.labels_file, _clip(clip_id="old-clip"), "235")
+    _, _, body = _get(base + "/api/clips")
+    data = json.loads(body)
+    assert data["labels"] == {} and data["summary"]["reviewed"] == 0
+
+
+@requires_tracking
+def test_sportscode_export_of_the_reviewed_clips(final, tmp_path):
+    import subprocess
+    import sys
+
+    from pap.video import sportscode as sc
+
+    clips = C.match_clips(final)
+    first = clips.iloc[0].to_dict()
+    labels = tmp_path / "labels.csv"
+    L.save_label(labels, first, L.UNCLEAR)
+    out = tmp_path / "clips.xml"
+    cmd = [sys.executable, "-m", "pap.cli", "review", str(final.match_id), "--labels", str(labels), "--xml", str(out)]
+    p = subprocess.run(cmd, cwd=config.ROOT, capture_output=True, text=True, timeout=300)
+    assert p.returncode == 0, p.stderr
+    inst = sc.read_xml(out)
+    assert len(inst) == len(clips)
+    pre = config.get("clips", "pre_s")
+    assert inst[0].start == pytest.approx(max(0.0, first["start_file_s"] - pre), abs=0.002)
+    assert inst[0].labels["System"] == "No clear system" and inst[0].labels["Reviewed"] == "yes"
+    assert all(i.labels["Reviewed"] == "no" for i in inst[1:])

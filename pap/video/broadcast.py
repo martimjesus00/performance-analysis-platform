@@ -21,6 +21,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy import ndimage
 
+from pap import config
 from pap.analysis import formations as F
 from pap.model.match import MatchData, match_clock_label
 from pap.video import camera
@@ -30,9 +31,7 @@ RING_RADIUS_M = 0.8  # ring drawn on the pitch at each player's feet
 RING_POINTS = 48
 # Sync check: the window just above a player's projected feet should be filled by player pixels
 # (not grass, not line); the score is the mean filled share over the players seen by the tracking.
-FEET_WINDOW_PX = (28, 7)  # (height above the feet, half width)
-SMOOTH_STEPS = 3  # scores are averaged over this many neighbouring tracking frames
-SEARCH_S = 1.0
+FEET_WINDOW_PX = (28, 7)  # (height above the feet, half width): image geometry, not a threshold
 FFMPEG_TIMEOUT_S = 120
 
 
@@ -85,19 +84,21 @@ def feet_score(md: MatchData, H: np.ndarray, blobs: np.ndarray, video_s: float) 
 
 
 def estimate_offset(
-    md: MatchData, cal: camera.Calibration, rgb: np.ndarray, file_s: float, search_s: float = SEARCH_S
+    md: MatchData, cal: camera.Calibration, rgb: np.ndarray, file_s: float, search_s: Optional[float] = None
 ) -> Dict:
     """Video offset (video_s - file_s) that best puts the tracked players' feet under players in the
     frame, searched within `search_s` of the match's current offset."""
     H = cal.matrix
+    search_s = config.get("calibration", "sync_search_s") if search_s is None else search_s
     blobs = player_pixels(rgb, H)
     times = md.tracking.frames["video_s"].to_numpy(float)
     near = np.sort(times[np.abs(times - file_s - md.video_offset_s) <= search_s])
     if not len(near):
         raise ValueError("no tracking frame near this instant")
     raw = np.array([feet_score(md, H, blobs, t)[0] for t in near])
-    k = min(SMOOTH_STEPS, len(raw))
-    smooth = np.convolve(raw, np.ones(k) / k, mode="same")
+    k = min(int(config.get("calibration", "sync_smooth_steps")), len(raw))
+    window = np.ones(k)
+    smooth = np.convolve(raw, window, mode="same") / np.convolve(np.ones_like(raw), window, mode="same")
     best = int(np.argmax(smooth))
     current = int(np.argmin(np.abs(near - file_s - md.video_offset_s)))
     return {

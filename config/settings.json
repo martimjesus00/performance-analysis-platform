@@ -96,6 +96,16 @@
     "timeline_gap_steps": 2,
     "max_gap_s": 0.2
   },
+  "calibration": {
+    "_comment": "Broadcast frame calibration (pap.video.camera) and video-tracking sync check (pap.video.broadcast): when a calibration is accepted.",
+    "on_line_px": 3.0,
+    "min_on_line": 0.6,
+    "min_marking_on_line": 0.25,
+    "min_marking_points": 40,
+    "max_landmark_shift_px": 30.0,
+    "sync_search_s": 1.0,
+    "sync_smooth_steps": 3
+  },
   "clips": {
     "_comment": "Review clips (pap.analysis.clips): one clip per moment (build-up, progression, finishing) inside each possession of the organised offensive phase, with the system suggested on most of its frames.",
     "min_seconds": 2.0,
