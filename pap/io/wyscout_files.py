@@ -292,7 +292,11 @@ def load_match(path) -> MatchData:
     directions = None
     if directions_raw:
         alias = {"1H": "1H", "2H": "2H", "E1": "1E", "E2": "2E", "1E": "1E", "2E": "2E"}
-        directions = {alias.get(k, k): int(v["leftToRightTeamId"]) for k, v in directions_raw.items()}
+        directions = {  # periods that were not played (no extra time) carry no team
+            alias.get(k, k): int(v["leftToRightTeamId"])
+            for k, v in directions_raw.items()
+            if v.get("leftToRightTeamId") is not None
+        }
 
     teams = {}
     names = events.dropna(subset=["team_id"]).groupby("team_id")["team_name"].first().to_dict()

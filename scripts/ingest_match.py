@@ -151,6 +151,8 @@ def main() -> int:
     dpath = data_dir / "directions.json"
     if dpath.exists():
         for p, d in json.loads(dpath.read_text(encoding="utf-8")).items():
+            if d.get("leftToRightTeamId") is None:
+                continue  # a period that was not played (no extra time)
             directions[PERIOD_KEYS.get(p, p)] = int(d["leftToRightTeamId"])
     manifest = {
         "schema_version": SCHEMA_VERSION,
