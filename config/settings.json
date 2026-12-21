@@ -111,6 +111,8 @@
     "min_seconds": 2.0,
     "min_moment_s": 3.0,
     "max_per_moment": 2,
+    "review_per_match": 100,
+    "review_max_estimated_share": 0.6,
     "bridge_gap_s": 1.0,
     "pre_s": 1.0,
     "post_s": 1.0

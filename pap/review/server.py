@@ -220,13 +220,19 @@ def serve(
     phases=("offensive",),
     video: Optional[Path] = None,
     labels_file: Optional[Path] = None,
+    per_match: Optional[int] = None,
 ) -> None:
-    """Build the clips of `md`, start the review page and keep serving until Ctrl+C."""
-    from pap.analysis.clips import match_clips
+    """Build the clips of `md`, start the review page and keep serving until Ctrl+C. By default the
+    page offers a random sample of `clips.review_per_match` clips (already labelled ones included);
+    `per_match=0` offers every clip, in video order."""
+    from pap.analysis.clips import match_clips, review_sample
 
     clips = match_clips(md, phases)
     video = Path(video) if video else (Path(md.video_path) if md.video_path else None)
     labels_file = Path(labels_file) if labels_file else L.labels_path(md.match_id)
+    n = config.get("clips", "review_per_match") if per_match is None else per_match
+    if n:
+        clips = review_sample(clips, n, seed=md.match_id, keep=L.load_labels(labels_file)["clip_id"])
     app = ReviewApp(clips, labels_file, video, md.label, rules=str(md.set_piece_rules))
     server = make_server(app, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"

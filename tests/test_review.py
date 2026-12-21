@@ -220,3 +220,24 @@ def test_sportscode_export_of_the_reviewed_clips(final, tmp_path):
     assert inst[0].start == pytest.approx(max(0.0, first["start_file_s"] - pre), abs=0.002)
     assert inst[0].labels["System"] == "No clear system" and inst[0].labels["Reviewed"] == "yes"
     assert all(i.labels["Reviewed"] == "no" for i in inst[1:])
+
+
+def _many_clips():
+    rows = []
+    for i in range(60):
+        team, moment = (1, 2)[i % 2], ("build_up", "progression", "finishing")[(i // 2) % 3]
+        rows.append(_clip(clip_id=f"c{i}", team_id=team, moment=moment, estimated_share=0.9 if i % 10 == 0 else 0.3))
+    return pd.DataFrame(rows)
+
+
+def test_review_sample_is_balanced_random_and_keeps_labelled_clips():
+    clips = _many_clips()
+    s = C.review_sample(clips, 24, seed=7, keep=["c0"])  # c0 has 90 % estimated positions but is labelled
+    assert len(s) == 24 and "c0" in set(s["clip_id"]) and s["clip_id"].is_unique
+    assert not (s[s["clip_id"] != "c0"]["estimated_share"] > config.get("clips", "review_max_estimated_share")).any()
+    counts = s[s["clip_id"] != "c0"].groupby(["team_id", "moment"]).size()
+    assert len(counts) == 6 and counts.max() - counts.min() <= 1  # equal shares over teams and moments
+    again = C.review_sample(clips, 24, seed=7, keep=["c0"])
+    assert s["clip_id"].tolist() == again["clip_id"].tolist()  # the order is fixed by the seed
+    assert s["clip_id"].tolist() != C.review_sample(clips, 24, seed=8, keep=["c0"])["clip_id"].tolist()
+    assert len(C.review_sample(clips, 500, seed=7)) == int((clips["estimated_share"] <= 0.6).sum())  # all there is

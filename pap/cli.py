@@ -262,7 +262,15 @@ def cmd_review(args) -> int:
         return 0
     from pap.review.server import serve
 
-    serve(md, port=args.port, open_browser=not args.no_browser, video=args.video, labels_file=labels_file)
+    per_match = 0 if args.all else args.per_match
+    serve(
+        md,
+        port=args.port,
+        open_browser=not args.no_browser,
+        video=args.video,
+        labels_file=labels_file,
+        per_match=per_match,
+    )
     return 0
 
 
@@ -346,6 +354,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--report", action="store_true", help="print how often the suggestions were right, and stop")
     r.add_argument("--xml", help="write the clips with their systems as a Sportscode timeline, and stop")
     r.add_argument("--video", help="the match video, if it is not in data/video/<match>/")
+    r.add_argument("--per-match", type=int, help="how many clips to offer (default: clips.review_per_match)")
+    r.add_argument("--all", action="store_true", help="offer every clip, in video order")
     r.add_argument("--labels", help="labels file (default data/labels/<match>_systems.csv)")
     r.set_defaults(func=cmd_review)
 

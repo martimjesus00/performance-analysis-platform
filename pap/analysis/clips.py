@@ -152,6 +152,29 @@ def offensive_clips(md: MatchData, team_id: int) -> pd.DataFrame:
     return out.sort_values("start_video_s").reset_index(drop=True)
 
 
+def review_sample(clips: pd.DataFrame, n: int, seed: int, keep=()) -> pd.DataFrame:
+    """A random sample of `n` clips to review, in a random order fixed by `seed`.
+
+    Teams and moments get equal shares where they have enough clips (the rest goes to the others).
+    Clips where more than `clips.review_max_estimated_share` of the positions are estimates are left
+    out: most players are off camera, so the system cannot be judged from the video either. Clips
+    in `keep` (already labelled) are always in the sample."""
+    rng = np.random.default_rng(seed)
+    keep = set(keep)
+    kept = clips[clips["clip_id"].isin(keep)]
+    pool = clips[
+        ~clips["clip_id"].isin(keep) & (clips["estimated_share"] <= config.get("clips", "review_max_estimated_share"))
+    ]
+    queues = [list(rng.permutation(g.index.to_numpy())) for _, g in pool.groupby(["team_id", "moment"], sort=True)]
+    picked = []
+    while len(picked) < max(0, int(n) - len(kept)) and any(queues):
+        for q in queues:  # one from each team and moment in turn: equal shares while they last
+            if q and len(picked) < int(n) - len(kept):
+                picked.append(q.pop(0))
+    sample = pd.concat([kept, clips.loc[picked]])
+    return sample.iloc[rng.permutation(len(sample))].reset_index(drop=True)
+
+
 PHASES: Dict[str, Callable[[MatchData, int], pd.DataFrame]] = {"offensive": offensive_clips}
 
 
