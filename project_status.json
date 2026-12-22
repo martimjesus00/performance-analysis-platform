@@ -132,6 +132,7 @@
     "D-014": "clip review tool: one clip per moment and possession, suggested system, analyst's labels (offensive phase first)",
     "D-015": "video offset drifts along the video: manifest offset_rate; both matches measured with the ball on calibrated frames",
     "D-016": "transition = first 10 s of every possession won in open play (owner's rule); reference values updated",
-    "D-017": "the match cut into the moments of the game (parts): timeline + page, events alone or with tracking; private manifests for club matches"
+    "D-017": "the match cut into the moments of the game (parts): timeline + page, events alone or with tracking; private manifests for club matches",
+    "D-018": "a penalty without a Wyscout possession (straight out of play) is a pseudo-possession of the kicking team, like a lone goal kick"
   }
 }

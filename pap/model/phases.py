@@ -106,15 +106,20 @@ def _note(md: MatchData, text: str) -> None:
         md.notes.append(text)
 
 
-def _lone_goal_kicks(ev: pd.DataFrame) -> pd.Series:
-    """Goal kicks won straight away by the opponent have no Wyscout possession of their own."""
-    return ev["possession_id"].isna() & (ev["type"] == "goal_kick")
+# Restarts Wyscout can leave without a possession of their own: a goal kick won straight away by
+# the opponent, a penalty that goes straight out of play.
+LONE_RESTARTS = ("goal_kick", "penalty")
+
+
+def _lone_restarts(ev: pd.DataFrame) -> pd.Series:
+    """Goal kicks and penalties without a Wyscout possession (see LONE_RESTARTS)."""
+    return ev["possession_id"].isna() & ev["type"].isin(LONE_RESTARTS)
 
 
 def _possession_keys(ev: pd.DataFrame) -> pd.Series:
-    """Wyscout possession id, or a negative pseudo key (-event_id) for a lone goal kick."""
+    """Wyscout possession id, or a negative pseudo key (-event_id) for a lone restart."""
     key = pd.to_numeric(ev["possession_id"], errors="coerce")
-    lone = _lone_goal_kicks(ev)
+    lone = _lone_restarts(ev)
     return key.where(~lone, -pd.to_numeric(ev["event_id"], errors="coerce"))
 
 
@@ -126,7 +131,8 @@ def possession_phases(md: MatchData) -> pd.DataFrame:
     type in WON_IN_OPEN_PLAY: Wyscout's transition types or no restart at all, e.g. a duel won or an
     interception): its first `phases.transition_s` seconds are the defence-to-attack transition
     (until transition_end_s); otherwise 'open_play' (a restart: goal kick, throw-in, free kick, kick-off).
-    Lone goal kicks (no Wyscout possession) are pseudo-possessions of the kicking team (static build-up).
+    Lone restarts (a goal kick or a penalty with no Wyscout possession) are pseudo-possessions of the
+    kicking team that start with that restart (a lone goal kick is a static build-up).
     This table is the only place where the phase rules live; events and frames both read it.
     """
     set_piece_types = set(config.get("phases", "set_piece_types"))
@@ -158,7 +164,7 @@ def possession_phases(md: MatchData) -> pd.DataFrame:
     table["end_video_s"] = g["video_s"].max()
     types = first["possession_types"].map(lambda t: set(t) if isinstance(t, (list, tuple, np.ndarray)) else set())
     table["start_type"] = [_start_type(t, f) for t, f in zip(types, first["type"])]
-    table.loc[lone, "start_type"] = "goal_kick"
+    table.loc[lone, "start_type"] = first.loc[lone, "type"]
     table["start_d"] = wyscout_to_team_m(first["x"].astype(float), first["y"].astype(float))[0]
     is_tr = pd.Series(
         table["start_type"].isin(WON_IN_OPEN_PLAY).to_numpy() | types.map(lambda t: bool(t & trans_types)).to_numpy(),
@@ -251,7 +257,7 @@ def annotate_events(md: MatchData) -> pd.DataFrame:
 
     table = possession_phases(md)
     ev["possession_key"] = _possession_keys(ev)
-    lone = _lone_goal_kicks(ev)
+    lone = _lone_restarts(ev)
     ev.loc[lone, "possession_team_id"] = ev.loc[lone, "team_id"]
     starts = ev["possession_key"].map(table["start_video_s"])
     ev["poss_start_s"] = starts

@@ -109,6 +109,33 @@ def test_lone_goal_kicks_are_static_build_up(final_events):
 
 
 @requires_final
+def test_a_lone_penalty_is_a_set_piece_of_its_own(final_events):
+    """A penalty Wyscout leaves without a possession (e.g. straight out of play) keeps its phase."""
+    from pap.model.match import EVENT_COLUMNS, MatchData
+
+    md = final_events
+    raw = md.events[EVENT_COLUMNS].copy()
+    lone = raw.index[raw["possession_id"].isna() & (raw["type"] == "goal_kick")][0]
+    raw.loc[lone, "type"] = "penalty"
+    raw.loc[lone, "possession_team_id"] = np.nan
+    fresh = MatchData(
+        match_id=md.match_id,
+        label=md.label,
+        date=md.date,
+        competition=md.competition,
+        teams=md.teams,
+        players=md.players,
+        events=raw,
+        formations=md.formations,
+    )
+    e = phases.annotate_events(fresh).loc[lone]
+    assert e["possession_key"] == -e["event_id"]
+    assert e["poss_start_type"] == "penalty" and not e["static_build_up"]
+    assert e["possession_team_id"] == e["team_id"]
+    assert e["phase"] == "set_piece"  # provisional rule A in the tests: penalties are set pieces
+
+
+@requires_final
 def test_annotation_is_reproducible(final_events):
     """Recomputing the phases from the raw event columns gives the same labels (no hidden state)."""
     from pap.model.match import MatchData
