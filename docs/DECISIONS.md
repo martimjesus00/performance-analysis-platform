@@ -31,6 +31,9 @@ The 62 set-piece possessions last a median 11.5 s; 27 % last more than 20 s; 620
 
 ## Implemented or in progress
 
+### D-019 matchcut: the match cut as a tool of its own — **implemented** (2026-12-22, owner's request)
+Context: the owner wants the match-cutting tool (D-017) as a product with its own repository and name, and this repository to remain the final tool, where the video analysis is added. Decision: [matchcut](https://github.com/martimjesus00/matchcut) (public, view-only licence like this one) carries `pap.analysis.parts` and what it needs (event loading from files or ClickHouse, possessions, phases, set-piece rules with the same private plug-in, video clock and offset, Sportscode timeline, the parts page with its extend buttons), from the events alone; match data, manifests and private rules stay on the analyst's computer. This platform keeps its own parts (same code), and adds tracking where a match has it. Consequences: a change to the cut rules is made in both repositories; matchcut's setup checks that the two give the same parts, every column of every part, on the matches both have (checked on the two reference matches and a club match, with both rule sets).
+
 ### D-018 A penalty without a Wyscout possession keeps its phase — **implemented** (2026-12-22)
 Context: Wyscout can leave a penalty that goes straight out of play without a possession of its own (first seen on a club match: one of its two penalties had none), so the parts (D-017) had no penalty for that team. Decision: like a lone goal kick, a lone penalty becomes a pseudo-possession of the kicking team (key -event_id) that starts with the penalty (`pap.model.phases.LONE_RESTARTS`), so it takes the penalty's phase under the rules in use. Consequences: none on the reference matches (they have no such penalty); covered by `tests/test_p3_phases.py::test_a_lone_penalty_is_a_set_piece_of_its_own`.
 

@@ -8,6 +8,10 @@ for the video room (see Status).
 
 Author: Martim Jesus, football data analyst.
 
+The match cut into the moments of the game is also published as a tool of its own,
+[matchcut](https://github.com/martimjesus00/matchcut) (events and video only); this platform stays
+the complete tool, where the video analysis is being added.
+
 ## Status
 
 | Part | State |
