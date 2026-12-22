@@ -1,36 +1,33 @@
 {
- "source": "pre-publication P1-P4 implementation (before the review follow-ups) on match 5828004; event phases identical to the implementation before P2/P3",
- "event_phase_sha256": "2251c855de6bbc4b57ee72114244a47f1ccf4be23a33184396a381ece1116f0d",
+ "source": "pre-publication P1-P4 implementation (before the review follow-ups) on match 5828004; event phases identical to the implementation before P2/P3; since 2026-12-22 the owner's transition rule (D-016): the first 10 s of every possession won in open play are transition (was 6 s, Wyscout-tagged recoveries only)",
+ "event_phase_sha256": "c3b824d38bef713571240d5b172897dddbebfb466e4f400815d2b9f41ce9f5f9",
  "n_events": 2178,
  "structure_labels": {
   "1598|build_up|match": "GK-2-4-1-3",
-  "1598|progression|match": "GK-2-4-4",
-  "1598|finishing|match": "GK-2-4-4",
+  "1598|progression|match": "GK-2-4-1-3",
+  "1598|finishing|match": "GK-2-2-2-4",
   "1598|build_up|1H": "GK-2-4-1-3",
   "1598|progression|1H": "GK-2-4-1-3",
-  "1598|finishing|1H": "GK-2-2-3-3",
-  "1598|build_up|2H": "GK-2-1-3-2-2",
-  "1598|progression|2H": "GK-2-3-3-2",
+  "1598|finishing|1H": "GK-2-3-2-3",
+  "1598|build_up|2H": "GK-2-2-2-2-2",
+  "1598|progression|2H": "GK-2-2-2-1-3",
   "1598|finishing|2H": "GK-2-4-4",
-  "1598|build_up|1E": "GK-2-2-2-1-3",
   "1598|progression|1E": "GK-2-4-4",
-  "1598|finishing|1E": "GK-2-3-1-4",
+  "1598|finishing|1E": "GK-2-3-5",
   "1598|progression|2E": "GK-2-2-3-3",
-  "1598|finishing|2E": "GK-2-2-3-3",
+  "1598|finishing|2E": "GK-2-2-2-1-3",
   "1598|static_build_up": "GK-1-3-2-2-2",
   "12274|build_up|match": "GK-3-2-3-2",
-  "12274|progression|match": "GK-3-4-2-1",
+  "12274|progression|match": "GK-1-2-3-3-1",
   "12274|finishing|match": "GK-2-4-2-2",
   "12274|build_up|1H": "GK-2-2-3-3",
   "12274|progression|1H": "GK-2-3-3-2",
   "12274|finishing|1H": "GK-2-2-3-3",
-  "12274|build_up|2H": "GK-2-2-1-3-2",
-  "12274|progression|2H": "GK-2-2-3-3",
-  "12274|finishing|2H": "GK-2-1-4-3",
-  "12274|build_up|1E": "GK-5-2-2",
-  "12274|progression|1E": "GK-1-3-1-3-1",
+  "12274|build_up|2H": "GK-3-5-2",
+  "12274|progression|2H": "GK-2-2-3-1-2",
+  "12274|progression|1E": "GK-1-3-3-2",
   "12274|progression|2E": "GK-2-3-4",
-  "12274|finishing|2E": "GK-2-4-3",
+  "12274|finishing|2E": "GK-3-4-2",
   "12274|static_build_up": "GK-1-3-3-2-1"
  },
  "changed_by_p3_vs_before_p3": {
@@ -46,5 +43,83 @@
    "GK-1-3-3-2",
    "GK-1-3-1-3-1"
   ]
+ },
+ "changed_by_d016": {
+  "event_counts_before": {
+   "1598": {
+    "offensive": 847,
+    "set_piece": 323,
+    "transition": 100,
+    "None": 39
+   },
+   "12274": {
+    "offensive": 517,
+    "set_piece": 217,
+    "transition": 97,
+    "None": 38
+   }
+  },
+  "structure_labels": {
+   "12274|build_up|1E": [
+    "GK-5-2-2",
+    null
+   ],
+   "12274|build_up|2H": [
+    "GK-2-2-1-3-2",
+    "GK-3-5-2"
+   ],
+   "12274|finishing|2E": [
+    "GK-2-4-3",
+    "GK-3-4-2"
+   ],
+   "12274|finishing|2H": [
+    "GK-2-1-4-3",
+    null
+   ],
+   "12274|progression|1E": [
+    "GK-1-3-1-3-1",
+    "GK-1-3-3-2"
+   ],
+   "12274|progression|2H": [
+    "GK-2-2-3-3",
+    "GK-2-2-3-1-2"
+   ],
+   "12274|progression|match": [
+    "GK-3-4-2-1",
+    "GK-1-2-3-3-1"
+   ],
+   "1598|build_up|1E": [
+    "GK-2-2-2-1-3",
+    null
+   ],
+   "1598|build_up|2H": [
+    "GK-2-1-3-2-2",
+    "GK-2-2-2-2-2"
+   ],
+   "1598|finishing|1E": [
+    "GK-2-3-1-4",
+    "GK-2-3-5"
+   ],
+   "1598|finishing|1H": [
+    "GK-2-2-3-3",
+    "GK-2-3-2-3"
+   ],
+   "1598|finishing|2E": [
+    "GK-2-2-3-3",
+    "GK-2-2-2-1-3"
+   ],
+   "1598|finishing|match": [
+    "GK-2-4-4",
+    "GK-2-2-2-4"
+   ],
+   "1598|progression|2H": [
+    "GK-2-3-3-2",
+    "GK-2-2-2-1-3"
+   ],
+   "1598|progression|match": [
+    "GK-2-4-4",
+    "GK-2-4-1-3"
+   ]
+  }
  }
 }

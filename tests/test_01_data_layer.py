@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 
+from pap import config
 from tests.conftest import ARGENTINA, SPAIN, requires_final, requires_tracking
 
 
@@ -88,9 +89,9 @@ def test_phase_segmentation(final_events):
     gk = ev[ev["type"] == "goal_kick"]
     assert (gk.static_build_up).all() and (gk.phase == "offensive").all(), "goal kicks start a static build-up"
     tr = ev[ev.phase == "transition"]
-    assert len(tr) > 0 and (tr.t_in_poss < 6.0).all()
+    assert len(tr) > 0 and (tr.t_in_poss < config.get("phases", "transition_s")).all()
     share = ev.phase.value_counts(normalize=True)
-    assert share["offensive"] > 0.6
+    assert share["offensive"] > 0.4  # 0.47: the first 10 s of every possession won in open play are transition (D-016)
     # every possession keeps a single phase start type
     assert ev.dropna(subset=["possession_id"]).groupby("possession_id")["poss_start_type"].nunique().max() == 1
 

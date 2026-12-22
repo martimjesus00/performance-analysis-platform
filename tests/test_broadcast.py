@@ -36,6 +36,7 @@ def _calibration() -> camera.Calibration:
 @pytest.fixture(scope="module")
 def spain_instant(final):
     fr = F.formation_frames(final, SPAIN)
+    fr = fr[fr["n_estimated"] == 0]  # every Spain player on camera: the sync check reads the players it sees
     t = float(fr["video_s"].iloc[len(fr) // 3])
     return t, t - TRUE_OFFSET  # tracking time, and the video-file time that shows it
 

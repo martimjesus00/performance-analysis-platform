@@ -9,17 +9,19 @@ from pap import config
 from pap.model import phases
 from pap.model.possessions import label_video_times
 
-# Event-level phase counts produced by the Part 1 implementation (pre-publication) on 5828004.
-# P3 must not change any event label (the rules are unchanged; only the representation is).
-OLD_EVENT_COUNTS = {
-    SPAIN: {"offensive": 847, "set_piece": 323, "transition": 100, None: 39},
-    ARGENTINA: {"offensive": 517, "set_piece": 217, "transition": 97, None: 38},
+# Event-level phase counts on 5828004 (public set-piece rule). P3 changed no event label; the owner's
+# transition rule of 2026-12-22 (D-016: the first 10 s of every possession won in open play) did, on
+# purpose: before it Spain had 847 offensive / 100 transition events and Argentina 517 / 97.
+EVENT_COUNTS = {
+    SPAIN: {"offensive": 639, "set_piece": 323, "transition": 308, None: 39},
+    ARGENTINA: {"offensive": 354, "set_piece": 217, "transition": 260, None: 38},
 }
-# Frame-level seconds at 5 Hz with the Part 1 implementation.
-OLD_FRAME_SECONDS = {
-    SPAIN: {"set_piece": 739.2, "transition": 186.6, "offensive": 1777.8},
-    ARGENTINA: {"set_piece": 378.0, "transition": 150.2, "offensive": 1063.8},
+# Frame-level seconds at 5 Hz under the same rules (before D-016: transition 186.6 s and 150.2 s).
+FRAME_SECONDS = {
+    SPAIN: {"set_piece": 739.2, "transition": 525.6, "offensive": 1438.2},
+    ARGENTINA: {"set_piece": 378.0, "transition": 429.6, "offensive": 715.0},
 }
+UNASSIGNED_S = 70.0  # in-play time without a Wyscout possession: unassigned for both teams (P3)
 
 
 # ------------------------------------------------------------------ synthetic
@@ -80,7 +82,7 @@ def test_event_labels_unchanged(final_events):
     from pathlib import Path
 
     ev = final_events.events
-    for team, expected in OLD_EVENT_COUNTS.items():
+    for team, expected in EVENT_COUNTS.items():
         got = (
             ev.loc[ev.team_id == team, "phase"]
             .map(lambda p: p if isinstance(p, str) else None)
@@ -88,7 +90,7 @@ def test_event_labels_unchanged(final_events):
         )
         got = {(k if isinstance(k, str) else None): int(v) for k, v in got.items()}
         assert got == expected
-    # every single event keeps its label (golden hash from the implementation before P3)
+    # every single event keeps its label (golden hash, updated only by the owner's rule changes: D-016)
     golden = json.loads((Path(__file__).parent / "golden" / "5828004_reference.json").read_text(encoding="utf-8"))
     ordered = ev.sort_values("event_id")
     lines = "\n".join(
@@ -179,21 +181,17 @@ def test_events_and_frames_agree(final_events):
 
 
 @requires_tracking
-def test_frame_labels_only_relabel_unassigned_time(final):
+def test_frame_phase_seconds_of_the_reference_match(final):
+    """Frame labels at 5 Hz: set pieces as before, transitions as the owner's rule gives them (D-016),
+    and in-play time without a Wyscout possession unassigned for both teams (P3)."""
     from pap.analysis.common import frames_view
 
     fr = frames_view(final, 5)
-    sec = {team: phases.frame_phase(final, team, fr).value_counts() / 5.0 for team in OLD_FRAME_SECONDS}
-    for team, old in OLD_FRAME_SECONDS.items():
-        assert sec[team].get("set_piece", 0) == pytest.approx(old["set_piece"], abs=0.01)
-        assert sec[team].get("transition", 0) == pytest.approx(old["transition"], abs=0.01)
-        assert sec[team]["offensive"] <= old["offensive"]
-    # in-play time without a Wyscout possession is unassigned for both teams (it used to count as
-    # the last acting team's offensive time and as the other team's out-of-possession time)
-    unassigned = sec[SPAIN]["unassigned"]
-    assert unassigned == sec[ARGENTINA]["unassigned"] and 0 < unassigned < 100
-    old_total = sum(o["offensive"] for o in OLD_FRAME_SECONDS.values())
-    assert sec[SPAIN]["offensive"] + sec[ARGENTINA]["offensive"] + unassigned == pytest.approx(old_total, abs=0.01)
+    sec = {team: phases.frame_phase(final, team, fr).value_counts() / 5.0 for team in FRAME_SECONDS}
+    for team, expected in FRAME_SECONDS.items():
+        for phase, seconds in expected.items():
+            assert sec[team].get(phase, 0) == pytest.approx(seconds, abs=0.01), (team, phase)
+        assert sec[team]["unassigned"] == pytest.approx(UNASSIGNED_S, abs=0.01)
 
 
 def test_phase_at_empty_table_and_untimed_transitions():

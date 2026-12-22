@@ -124,6 +124,7 @@
     "D-012": "formations frame by frame: EFPI templates (all mplsoccer + in-possession), exact positions, stability rule, tactical view",
     "D-013": "formation lines on the broadcast frame: semi-automatic calibration (landmarks + line refinement, quality gate); PnLCalib tested (2 of 4 frames); video offset -0.6 s (owner approved)",
     "D-014": "clip review tool: one clip per moment and possession, suggested system, analyst's labels (offensive phase first)",
-    "D-015": "video offset drifts along the video: manifest offset_rate; both matches measured with the ball on calibrated frames"
+    "D-015": "video offset drifts along the video: manifest offset_rate; both matches measured with the ball on calibrated frames",
+    "D-016": "transition = first 10 s of every possession won in open play (owner's rule); reference values updated"
   }
 }

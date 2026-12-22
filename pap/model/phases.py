@@ -1,7 +1,8 @@
 """Phases and moments of the game for events and tracking frames.
 
-* phase: offensive (organised attack), transition (defence-to-attack, first seconds after a
-  recovery), set_piece (inside a set-piece situation of pap.model.set_pieces: the confidential
+* phase: offensive (organised attack), transition (defence-to-attack: the first
+  `phases.transition_s` seconds of every possession won in open play, i.e. not started by a
+  restart), set_piece (inside a set-piece situation of pap.model.set_pieces: the confidential
   definition when installed, otherwise provisional rule A - corners, free kicks of any kind and
   penalties, whole possession); the confidential rules can also give some restarts a phase of their
   own (pap.model.set_pieces.own_phases).
@@ -21,6 +22,9 @@ from pap.model import set_pieces
 from pap.model.match import MatchData, wyscout_to_team_m
 
 MOMENTS = ("build_up", "progression", "finishing")
+# Start types (see _start_type) of a possession won in open play: a recovery (duel, interception,
+# loose ball, goalkeeper) rather than a restart. Such a possession begins with a transition.
+WON_IN_OPEN_PLAY = ("recovery", "open_play")
 
 
 # ----------------------------------------------------------------------------- geometry
@@ -118,9 +122,10 @@ def possession_phases(md: MatchData) -> pd.DataFrame:
     """One row per possession (index possession_key): who, when (video clock), how it started, phase rule.
 
     origin: 'set_piece' if it starts from a set piece (`phases.set_piece_types`) or contains a corner,
-    free-kick cross, direct free kick or penalty; 'transition' if it is a recovery in open play
-    (`phases.transition_start_types`): its first `phases.transition_s` seconds are the
-    defence-to-attack transition (until transition_end_s); otherwise 'open_play'.
+    free-kick cross, direct free kick or penalty; 'transition' if it was won in open play (start
+    type in WON_IN_OPEN_PLAY: Wyscout's transition types or no restart at all, e.g. a duel won or an
+    interception): its first `phases.transition_s` seconds are the defence-to-attack transition
+    (until transition_end_s); otherwise 'open_play' (a restart: goal kick, throw-in, free kick, kick-off).
     Lone goal kicks (no Wyscout possession) are pseudo-possessions of the kicking team (static build-up).
     This table is the only place where the phase rules live; events and frames both read it.
     """
@@ -155,7 +160,10 @@ def possession_phases(md: MatchData) -> pd.DataFrame:
     table["start_type"] = [_start_type(t, f) for t, f in zip(types, first["type"])]
     table.loc[lone, "start_type"] = "goal_kick"
     table["start_d"] = wyscout_to_team_m(first["x"].astype(float), first["y"].astype(float))[0]
-    is_tr = types.map(lambda t: bool(t & trans_types))
+    is_tr = pd.Series(
+        table["start_type"].isin(WON_IN_OPEN_PLAY).to_numpy() | types.map(lambda t: bool(t & trans_types)).to_numpy(),
+        index=table.index,
+    )
     if mode == "confidential":
         # set pieces come from the situations (time windows); the rules may give restarts a phase of their own
         origin = np.where(is_tr, "transition", "open_play").astype(object)

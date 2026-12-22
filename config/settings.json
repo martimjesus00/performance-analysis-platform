@@ -16,8 +16,8 @@
   },
 
   "phases": {
-    "_comment": "Defence-to-attack transition = first seconds of a possession won in open play. After that the team is in its organised offensive phase.",
-    "transition_s": 6.0,
+    "_comment": "Defence-to-attack transition = first transition_s seconds of every possession won in open play (a recovery: duel, interception, loose ball, goalkeeper; not a restart). After that the team is in its organised offensive phase. Owner's choice (2026-12-22): 10 s after any recovery (was 6 s after the recoveries Wyscout tags as transitions only).",
+    "transition_s": 10.0,
     "transition_start_types": ["transition_low", "transition_medium", "transition_high", "counterattack"],
     "set_piece_types": ["corner", "free_kick", "direct_free_kick", "free_kick_cross", "penalty"],
     "set_piece_possession_tags": ["corner", "penalty", "free_kick_cross", "direct_free_kick"]
