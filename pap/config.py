@@ -129,6 +129,8 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         ),
         "pre_s": (NUM, "the review page plays this much before a clip (s)"),
         "post_s": (NUM, "the review page plays this much after a clip (s)"),
+        "extend_step_s": (NUM, "each click on a clip's extend buttons adds this much before or after it (s)"),
+        "max_extend_s": (NUM, "a clip can be extended by at most this much on each side (s)"),
     },
     "parts": {
         "grid_hz": (NUM, "the match is read this many times per second to cut it into parts"),

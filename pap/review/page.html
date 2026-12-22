@@ -29,6 +29,7 @@
          background: rgba(255,255,255,.92); font-weight: 600; }
   .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #111; color: #ddd; }
   .bar button { background: transparent; border: 0; color: #fff; padding: 2px 6px; font-size: 14px; }
+  .bar button.ext { font-size: 12px; color: #cfd8ff; white-space: nowrap; }
   .track { flex: 1; height: 6px; background: #444; border-radius: 3px; cursor: pointer; position: relative; }
   .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #4f8cff; border-radius: 3px; }
   .clock { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 78px; text-align: right; }
@@ -98,10 +99,25 @@ function showSummary(s) {
   document.getElementById("summary").textContent = `Reviewed ${s.reviewed} of ${data.clips.length}${right}${earlier}`;
 }
 let playing = null;  // only one clip plays at a time
+async function saveExtension(clip, ext) {
+  try {
+    await fetch("/api/extend", { method: "POST", headers: { "Content-Type": "application/json", "X-PAP-Review": "1" },
+      body: JSON.stringify({ clip_id: clip.clip_id, before_s: ext[0], after_s: ext[1] }) });
+  } catch (e) { /* the extension still applies on this page */ }
+}
 function player(clip) {
   if (!data.video) return el("div", { class: "novideo" }, "No video file for this match");
-  // The clip is a window of the match video: its own controls show only that window.
-  const start = Math.max(0, clip.start_file_s - data.pre_s), end = clip.end_file_s + data.post_s, len = end - start;
+  // The clip is a window of the match video: its own controls show only that window, which the
+  // analyst can widen with the extend buttons (saved, and used by the exported timeline).
+  const ext = [...(data.extensions[clip.clip_id] || [0, 0])];
+  const step = data.extend_step_s, most = data.max_extend_s;
+  let start = 0, end = 0, len = 0;
+  const span = () => {
+    start = Math.max(0, clip.start_file_s - data.pre_s - ext[0]);
+    end = clip.end_file_s + data.post_s + ext[1];
+    len = end - start;
+  };
+  span();
   const wrap = el("div", { class: "player" });
   const v = el("video", { preload: "none", playsinline: "" });
   v.muted = true;  // browsers let muted video start without waiting for a click
@@ -112,12 +128,21 @@ function player(clip) {
   const clock = el("span", { class: "clock" }, `0.0 / ${len.toFixed(1)} s`);
   const again = el("button", { title: "From the start" }, "\u21BA");
   const sound = el("button", { title: "Sound" }, "\uD83D\uDD07");
+  const earlier = el("button", { class: "ext", title: `Start the clip ${step} s earlier` }, `\u2039 +${step} s`);
+  const later = el("button", { class: "ext", title: `End the clip ${step} s later` }, `+${step} s \u203A`);
+  const reset = el("button", { class: "ext", title: "Back to the clip as it was cut" }, "Reset");
   track.append(fill);
-  bar.append(pp, track, clock, again, sound);
+  bar.append(earlier, pp, track, clock, again, later, reset, sound);
   wrap.append(v, big, bar);
   let loaded = false;
   const at = () => Math.min(Math.max(v.currentTime - start, 0), len);
-  const show = () => { fill.style.width = (100 * at() / len) + "%"; clock.textContent = `${at().toFixed(1)} / ${len.toFixed(1)} s`; };
+  const show = () => {
+    fill.style.width = (100 * at() / len) + "%";
+    const extra = ext[0] || ext[1] ? ` (+${ext[0]} / +${ext[1]})` : "";
+    clock.textContent = `${at().toFixed(1)} / ${len.toFixed(1)} s${extra}`;
+    reset.style.display = ext[0] || ext[1] ? "" : "none";
+    earlier.disabled = ext[0] >= most; later.disabled = ext[1] >= most;
+  };
   function go(t) {  // play from clip time t
     if (playing && playing !== v) playing.pause();
     playing = v; big.style.display = "none";
@@ -132,6 +157,16 @@ function player(clip) {
       v.play().catch(() => {});
     }
   }
+  function extend(before, after, fromStart) {  // new extension on each side (s)
+    const t = at() + (fromStart ? 0 : before - ext[0]);  // keep the same instant of the match
+    ext[0] = Math.min(most, Math.max(0, before)); ext[1] = Math.min(most, Math.max(0, after));
+    data.extensions[clip.clip_id] = [...ext];
+    span(); show(); saveExtension(clip, ext);
+    if (loaded) go(fromStart ? 0 : Math.min(t, len));
+  }
+  earlier.onclick = () => extend(ext[0] + step, ext[1], true);  // see what comes before
+  later.onclick = () => extend(ext[0], ext[1] + step, false);  // play on into what comes after
+  reset.onclick = () => extend(0, 0, true);
   big.onclick = () => go(0);
   again.onclick = () => go(0);
   pp.onclick = () => { if (!loaded) return go(0); if (v.paused) { if (at() >= len - 0.05) go(0); else go(at()); } else v.pause(); };
@@ -140,6 +175,7 @@ function player(clip) {
   v.addEventListener("timeupdate", () => { if (v.currentTime >= end) { v.pause(); v.currentTime = end; } show(); });
   v.addEventListener("play", () => { pp.textContent = "\u275A\u275A"; });
   v.addEventListener("pause", () => { pp.textContent = "\u25B6"; });
+  show();
   return wrap;
 }
 async function save(clip, label, statusEl, buttons) {

@@ -237,7 +237,9 @@ def cmd_parts(args) -> int:
         p = p[p["team_id"] == team_id]
     video = (find_manifest(md.match_id) or {}).get("video") or {}
     out = Path(args.xml) if args.xml else config.OUTPUT_DIR / f"{md.match_id}_parts.xml"
-    write_xml(P.instances(p, video.get("duration_s")), out)
+    from pap.review.labels import extensions_path, load_extensions
+
+    write_xml(P.instances(p, video.get("duration_s"), load_extensions(extensions_path(md.match_id))), out)
     _dump(
         {
             "match_id": md.match_id,
@@ -276,15 +278,17 @@ def cmd_review(args) -> int:
         from pap.video.sportscode import Instance, write_xml
 
         labels = L.load_labels(labels_file).set_index("clip_id")["label"].to_dict()
+        extensions = L.load_extensions(L.extensions_path(md.match_id))
         pre, post = config.get("clips", "pre_s"), config.get("clips", "post_s")
         inst = []
         for c in clips.itertuples():
             label = labels.get(c.clip_id)
             system = c.suggested if label is None else label
+            before, after = extensions.get(c.clip_id, (0.0, 0.0))
             inst.append(
                 Instance(
-                    round(max(0.0, c.start_file_s - pre), 3),
-                    round(c.end_file_s + post, 3),
+                    round(max(0.0, c.start_file_s - pre - before), 3),
+                    round(c.end_file_s + post + after, 3),
                     f"{c.team} {c.moment.replace('_', '-')}",
                     {
                         "System": "No clear system" if system == L.UNCLEAR else F.display(system),

@@ -115,7 +115,9 @@
     "review_max_estimated_share": 0.6,
     "bridge_gap_s": 1.0,
     "pre_s": 0.0,
-    "post_s": 0.0
+    "post_s": 0.0,
+    "extend_step_s": 2.0,
+    "max_extend_s": 30.0
   },
   "parts": {
     "_comment": "The match cut into the moments of the game for both teams (pap.analysis.parts): organised attack and defence (with the ball's third), attacking and defensive transitions, set pieces for and against. Works from the events alone; the tracking, when there is one, places the ball.",

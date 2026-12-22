@@ -211,6 +211,38 @@ def test_labels_of_clips_that_no_longer_exist_do_not_count(running):
     assert L.load_labels(app.labels_file)["clip_id"].tolist() == ["old-clip", "1-2-offensive-5-finishing-300"]
 
 
+def test_clips_can_be_extended_before_and_after(running):
+    base, app, _ = running
+    cid = "1-2-offensive-5-finishing-300"
+
+    def extend(before, after, header=True):
+        headers = {"Content-Type": "application/json"}
+        if header:
+            headers[S.CLIENT_HEADER] = "1"
+        body = json.dumps({"clip_id": cid, "before_s": before, "after_s": after}).encode()
+        req = urllib.request.Request(base + "/api/extend", data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    assert extend(2, 0, header=False) == 403
+    assert extend(-2, 0) == 400 and extend(0, config.get("clips", "max_extend_s") + 1) == 400
+    assert extend(2, 0) == 200 and extend(4, 2) == 200  # the latest extension of a clip wins
+    _, _, body = _get(base + "/api/clips")
+    data = json.loads(body)
+    assert data["extensions"] == {cid: [4.0, 2.0]} and data["extend_step_s"] == config.get("clips", "extend_step_s")
+    assert L.load_extensions(app.extensions_file) == {cid: [4.0, 2.0]}
+    assert L.load_labels(app.labels_file).empty  # extending is not labelling
+
+
+def test_the_pages_have_the_extend_buttons():
+    for name in ("page.html", "parts.html"):
+        page = (Path(S.__file__).parent / name).read_text(encoding="utf-8")
+        assert "s earlier" in page and "s later" in page and '"/api/extend"' in page, name
+
+
 def test_the_page_has_a_button_for_clips_without_a_system():
     page = (Path(S.__file__).parent / "page.html").read_text(encoding="utf-8")
     assert '"Impossible to identify")' in page and 'save(clip, "unclear", st, all)' in page

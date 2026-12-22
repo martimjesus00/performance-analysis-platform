@@ -56,6 +56,11 @@ def test_parts_of_the_reference_match(final_events):
     assert set(od["third_name"]) == set(P.DEFENCE_THIRDS.values())
     assert p.loc[~p["moment"].isin(P.WITH_THIRD), "third_name"].isna().all()
     assert (p["start_file_s"] == np.round(final_events.file_time(p["start_video_s"].to_numpy()), 3)).all()
+    assert p["part_id"].is_unique
+    first = p.iloc[0]
+    widened = P.instances(p.head(1), extensions={first["part_id"]: [3.0, 5.0]})[0]
+    assert widened.start == pytest.approx(max(0.0, first["start_file_s"] - 3.0), abs=1e-3)
+    assert widened.end == pytest.approx(first["end_file_s"] + 5.0, abs=1e-3)
 
 
 @requires_tracking
@@ -95,8 +100,8 @@ def test_private_matches_keep_their_manifest_out_of_the_public_folder(tmp_path, 
 
 
 @requires_final
-def test_the_parts_page_lists_the_parts_and_takes_no_labels(final_events):
-    app = S.PartsApp(P.parts(final_events), None, final_events.label)
+def test_the_parts_page_lists_the_parts_and_takes_no_labels(final_events, tmp_path):
+    app = S.PartsApp(P.parts(final_events), None, final_events.label, extensions_file=tmp_path / "ext.csv", match_id=1)
     server = S.make_server(app, port=0)
     Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -115,6 +120,11 @@ def test_the_parts_page_lists_the_parts_and_takes_no_labels(final_events):
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(req, timeout=10)
         assert e.value.code == 400
+        part = data["clips"][0]["clip_id"]
+        assert part == app.parts["part_id"].iloc[0]
+        assert app.extend(part, 4.0, 0.0)["before_s"] == 4.0  # a corner cut too early: start 4 s before
+        with urllib.request.urlopen(base + "/api/clips", timeout=10) as r:
+            assert json.loads(r.read())["extensions"] == {part: [4.0, 0.0]}
     finally:
         server.shutdown()
         server.server_close()

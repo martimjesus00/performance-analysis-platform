@@ -42,10 +42,23 @@ class ReviewApp:
 
     page = PAGE
 
-    def __init__(self, clips: pd.DataFrame, labels_file: Path, video: Optional[Path], title: str, rules: str = ""):
+    def __init__(
+        self,
+        clips: pd.DataFrame,
+        labels_file: Path,
+        video: Optional[Path],
+        title: str,
+        rules: str = "",
+        extensions_file: Optional[Path] = None,
+    ):
         self.clips = clips.set_index("clip_id", drop=False)
         self.rules = rules
         self.labels_file = Path(labels_file)
+        self.extensions_file = (
+            Path(extensions_file)
+            if extensions_file
+            else self.labels_file.with_name(self.labels_file.stem.replace("_systems", "") + "_extensions.csv")
+        )
         self.video = Path(video) if video else None
         self.title = title
         self.systems = {int(n): systems(int(n)) for n in sorted(set(clips["n_players"]))}
@@ -75,7 +88,24 @@ class ReviewApp:
             "systems": {str(n): s for n, s in self.systems.items()},
             "display": {s["name"]: s["display"] for v in self.systems.values() for s in v},
             "summary": self.summary(),
+            **_extension_payload(self.extensions_file, self.clips.index),
         }
+
+    def extend(self, clip_id: str, before_s: float, after_s: float) -> Dict:
+        if clip_id not in self.clips.index:
+            raise ValueError("unknown clip")
+        clip = self.clips.loc[clip_id]
+        with self.lock:
+            row = L.save_extension(
+                self.extensions_file,
+                clip_id,
+                clip.get("match_id"),
+                before_s,
+                after_s,
+                clip["start_video_s"],
+                clip["end_video_s"],
+            )
+        return {"ok": True, "before_s": row["before_s"], "after_s": row["after_s"]}
 
     def label(self, clip_id: str, label: str) -> Dict:
         if clip_id not in self.clips.index:
@@ -90,22 +120,45 @@ class ReviewApp:
         return {"ok": True, "status": row["status"], "summary": summary}
 
 
+def _extension_payload(path: Optional[Path], ids) -> Dict:
+    """The analyst's extensions of the listed clips, and the step and limit of the extend buttons."""
+    ext = L.load_extensions(path) if path else {}
+    keep = set(ids)
+    return {
+        "extensions": {k: v for k, v in ext.items() if k in keep},
+        "extend_step_s": config.get("clips", "extend_step_s"),
+        "max_extend_s": config.get("clips", "max_extend_s"),
+    }
+
+
 class PartsApp:
     """The match cut into the moments of the game (pap.analysis.parts), to browse with the video."""
 
     page = PARTS_PAGE
 
-    def __init__(self, parts: pd.DataFrame, video: Optional[Path], title: str, rules: str = ""):
+    def __init__(
+        self,
+        parts: pd.DataFrame,
+        video: Optional[Path],
+        title: str,
+        rules: str = "",
+        extensions_file: Optional[Path] = None,
+        match_id=None,
+    ):
         self.parts = parts.reset_index(drop=True)
+        self.by_id = self.parts.set_index("part_id", drop=False)
         self.video = Path(video) if video else None
         self.title = title
         self.rules = rules
+        self.match_id = match_id
+        self.extensions_file = Path(extensions_file) if extensions_file else None
+        self.lock = threading.Lock()
 
     def payload(self) -> Dict:
         from pap.analysis.parts import summary
 
         p = self.parts.copy()
-        p.insert(0, "clip_id", [f"part-{i}" for i in range(len(p))])
+        p.insert(0, "clip_id", p["part_id"])
         return {
             "title": self.title,
             "rules": self.rules,
@@ -114,10 +167,27 @@ class PartsApp:
             "post_s": 0.0,
             "clips": json.loads(p.to_json(orient="records")),
             "summary": summary(self.parts),
+            **_extension_payload(self.extensions_file, self.by_id.index),
         }
 
     def label(self, clip_id: str, label: str) -> Dict:
         raise ValueError("parts have no labels")
+
+    def extend(self, clip_id: str, before_s: float, after_s: float) -> Dict:
+        if clip_id not in self.by_id.index or self.extensions_file is None:
+            raise ValueError("unknown part")
+        part = self.by_id.loc[clip_id]
+        with self.lock:
+            row = L.save_extension(
+                self.extensions_file,
+                clip_id,
+                self.match_id,
+                before_s,
+                after_s,
+                part["start_video_s"],
+                part["end_video_s"],
+            )
+        return {"ok": True, "before_s": row["before_s"], "after_s": row["after_s"]}
 
 
 def _handler(app):
@@ -183,11 +253,14 @@ def _handler(app):
             raw = self.rfile.read(length)  # always read, so the connection stays usable
             if not self._local():
                 return
-            if self.path != "/api/label" or self.headers.get(CLIENT_HEADER) != "1":
+            if self.path not in ("/api/label", "/api/extend") or self.headers.get(CLIENT_HEADER) != "1":
                 return self._json(403, {"error": "forbidden"})
             try:
                 body = json.loads(raw)
-                self._json(200, app.label(str(body["clip_id"]), str(body["label"])))
+                if self.path == "/api/label":
+                    self._json(200, app.label(str(body["clip_id"]), str(body["label"])))
+                else:
+                    self._json(200, app.extend(str(body["clip_id"]), float(body["before_s"]), float(body["after_s"])))
             except (ValueError, KeyError, TypeError) as e:
                 self._json(400, {"error": str(e)})
 
@@ -275,7 +348,14 @@ def serve(
     n = config.get("clips", "review_per_match") if per_match is None else per_match
     if n:
         clips = review_sample(clips, n, seed=md.match_id, keep=L.load_labels(labels_file)["clip_id"])
-    app = ReviewApp(clips, labels_file, video, md.label, rules=str(md.set_piece_rules))
+    app = ReviewApp(
+        clips,
+        labels_file,
+        video,
+        md.label,
+        rules=str(md.set_piece_rules),
+        extensions_file=L.extensions_path(md.match_id),
+    )
     server = make_server(app, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"{len(clips)} clips · labels in {app.labels_file} · open {url} · stop with Ctrl+C")
@@ -296,7 +376,14 @@ def serve_parts(md, port: int = DEFAULT_PORT, open_browser: bool = True, video: 
     from pap.analysis.parts import parts
 
     video = Path(video) if video else (Path(md.video_path) if md.video_path else None)
-    app = PartsApp(parts(md), video, md.label, rules=str(md.set_piece_rules))
+    app = PartsApp(
+        parts(md),
+        video,
+        md.label,
+        rules=str(md.set_piece_rules),
+        extensions_file=L.extensions_path(md.match_id),
+        match_id=md.match_id,
+    )
     server = make_server(app, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"{len(app.parts)} parts · open {url} · stop with Ctrl+C")

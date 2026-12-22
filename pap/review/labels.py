@@ -104,3 +104,50 @@ def agreement(labels: pd.DataFrame, clip_ids=None) -> Dict:
         "by_team": {str(k): rate(g) for k, g in judged.groupby("team_id")},
         "confusions": [{"suggested": a, "label": b, "clips": int(n)} for (a, b), n in confusions.head(10).items()],
     }
+
+
+# ----------------------------------------------------------------------------- clip extensions
+EXTENSION_COLUMNS = ["clip_id", "match_id", "before_s", "after_s", "start_video_s", "end_video_s", "extended_at"]
+
+
+def extensions_path(match_id: int) -> Path:
+    """Where the analyst's extensions of clips and parts are kept (git-ignored), one file per match."""
+    return config.DATA_DIR / "labels" / f"{match_id}_extensions.csv"
+
+
+def save_extension(
+    path: Path, clip_id: str, match_id, before_s: float, after_s: float, start_video_s, end_video_s
+) -> Dict:
+    """Append how much earlier a clip should start and how much later it should end (s; the latest
+    row of a clip wins). The clip's own window is kept with it, so that the cut can be tuned later."""
+    limit = config.get("clips", "max_extend_s")
+    before_s, after_s = float(before_s), float(after_s)
+    if not (0 <= before_s <= limit and 0 <= after_s <= limit):
+        raise ValueError(f"an extension must be between 0 and {limit:g} s")
+    row = {
+        "clip_id": clip_id,
+        "match_id": match_id,
+        "before_s": before_s,
+        "after_s": after_s,
+        "start_video_s": start_video_s,
+        "end_video_s": end_video_s,
+        "extended_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists()
+    with open(path, "a", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=EXTENSION_COLUMNS)
+        if new:
+            w.writeheader()
+        w.writerow(row)
+    return row
+
+
+def load_extensions(path: Path) -> Dict[str, list]:
+    """clip_id -> [before_s, after_s] (the latest row of each clip); empty without a file."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    df = pd.read_csv(path, dtype={"clip_id": str}).drop_duplicates("clip_id", keep="last")
+    return {c: [float(b), float(a)] for c, b, a in zip(df["clip_id"], df["before_s"], df["after_s"])}

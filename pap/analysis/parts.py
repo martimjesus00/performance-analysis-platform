@@ -55,6 +55,7 @@ ATTACK_THIRDS = {"build_up": "Build-up", "progression": "Progression", "finishin
 DEFENCE_THIRDS = {"build_up": "Opponent's third", "progression": "Middle third", "finishing": "Own third"}
 WITH_THIRD = ("organised_attack", "organised_defence")
 PART_COLUMNS = [
+    "part_id",
     "team_id",
     "team",
     "moment",
@@ -214,6 +215,7 @@ def parts(md: MatchData) -> pd.DataFrame:
             thirds = ATTACK_THIRDS if moment == "organised_attack" else DEFENCE_THIRDS
             rows.append(
                 {
+                    "part_id": f"{int(team)}-{moment}-{start:.1f}",
                     "team_id": int(team),
                     "team": md.team_name(int(team)),
                     "moment": moment,
@@ -243,14 +245,17 @@ def summary(p: pd.DataFrame) -> Dict[str, Dict[str, float]]:
     return {team: {name: round(float(v), 1) for name, v in g.droplevel(0).items()} for team, g in s.groupby(level=0)}
 
 
-def instances(p: pd.DataFrame, duration_s: Optional[float] = None):
+def instances(p: pd.DataFrame, duration_s: Optional[float] = None, extensions: Optional[Dict[str, list]] = None):
     """The parts as Sportscode instances: one row per team and moment, labelled with the third,
-    the period, the match clock and how the possession started."""
+    the period, the match clock and how the possession started; `extensions` (part_id -> [s before,
+    s after], from the page's extend buttons) widen the parts the analyst extended."""
     from pap.video.sportscode import Instance
 
+    extensions = extensions or {}
     out = []
     for r in p.itertuples():
-        start, end = max(0.0, float(r.start_file_s)), float(r.end_file_s)
+        before, after = extensions.get(r.part_id, (0.0, 0.0))
+        start, end = max(0.0, float(r.start_file_s) - float(before)), float(r.end_file_s) + float(after)
         if duration_s is not None:
             end = min(end, float(duration_s))
         if end <= start:
