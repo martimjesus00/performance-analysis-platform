@@ -60,7 +60,7 @@
       <option value="">All clips</option>
       <option value="confirmed">Confirmed</option>
       <option value="corrected">Corrected</option>
-      <option value="unclear">Unclear</option>
+      <option value="unclear">Impossible to identify</option>
     </select>
   </div>
   <div class="summary" id="summary"></div>
@@ -94,7 +94,8 @@ function visible() {
 }
 function showSummary(s) {
   const right = s.agreement === null ? "" : ` · suggestion right in ${s.confirmed} of ${s.confirmed + s.corrected} (${pct(s.agreement)})`;
-  document.getElementById("summary").textContent = `Reviewed ${s.reviewed} of ${data.clips.length}${right}`;
+  const earlier = s.earlier ? ` · ${s.earlier} earlier labels kept (clips cut before)` : "";
+  document.getElementById("summary").textContent = `Reviewed ${s.reviewed} of ${data.clips.length}${right}${earlier}`;
 }
 let playing = null;  // only one clip plays at a time
 function player(clip) {
@@ -150,7 +151,7 @@ async function save(clip, label, statusEl, buttons) {
     if (!r.ok) throw new Error(out.error || r.status);
     data.labels[clip.clip_id] = label;
     statusEl.className = "status " + out.status;
-    statusEl.textContent = out.status === "confirmed" ? "Confirmed" : out.status === "corrected" ? "Corrected" : "Unclear";
+    statusEl.textContent = out.status === "confirmed" ? "Confirmed" : out.status === "corrected" ? "Corrected" : "Impossible to identify";
     showSummary(out.summary);
   } catch (e) {
     statusEl.className = "status"; statusEl.textContent = "Not saved: " + e.message;
@@ -179,16 +180,19 @@ function card(clip) {
     if (sys.name === current) o.selected = true;
     group.append(o);
   }
-  const unclear = el("option", { value: "unclear" }, "No clear system");
+  const unclear = el("option", { value: "unclear" }, "Impossible to identify");
   if (current === "unclear") unclear.selected = true;
   sel.append(unclear);
   const okBtn = el("button", { class: "primary", title: "The suggested system is right" }, "Confirm suggestion");
   const saveBtn = el("button", { title: "Save the system chosen in the list" }, "Save choice");
+  const noneBtn = el("button", { title: "No system can be identified in this clip" }, "Impossible to identify");
   const st = el("span", { class: "status " + statusOf(clip) },
-    { confirmed: "Confirmed", corrected: "Corrected", unclear: "Unclear" }[statusOf(clip)] || "");
-  okBtn.onclick = () => { sel.value = clip.suggested; save(clip, clip.suggested, st, [okBtn, saveBtn]); };
-  saveBtn.onclick = () => save(clip, sel.value, st, [okBtn, saveBtn]);
-  act.append(sel, okBtn, saveBtn, st);
+    { confirmed: "Confirmed", corrected: "Corrected", unclear: "Impossible to identify" }[statusOf(clip)] || "");
+  const all = [okBtn, saveBtn, noneBtn];
+  okBtn.onclick = () => { sel.value = clip.suggested; save(clip, clip.suggested, st, all); };
+  saveBtn.onclick = () => save(clip, sel.value, st, all);
+  noneBtn.onclick = () => { sel.value = "unclear"; save(clip, "unclear", st, all); };
+  act.append(sel, okBtn, saveBtn, noneBtn, st);
   c.append(s, act);
   return c;
 }

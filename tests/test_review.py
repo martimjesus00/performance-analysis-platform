@@ -3,6 +3,7 @@
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
 from threading import Thread
 
 import numpy as np
@@ -12,6 +13,7 @@ from conftest import SPAIN, requires_tracking
 
 from pap import config
 from pap.analysis import clips as C
+from pap.model.phases import moment_of
 from pap.analysis import formations as F
 from pap.review import labels as L
 from pap.review import server as S
@@ -55,6 +57,12 @@ def test_offensive_clips_of_the_reference_match(final):
     assert list(cl.columns) == C.CLIP_COLUMNS and len(cl) > 100 and cl["clip_id"].is_unique
     assert set(cl["moment"]) == set(F.MOMENTS) and (cl["seconds"] >= config.get("clips", "min_seconds")).all()
     assert (cl["start_file_s"] == np.round(final.file_time(cl["start_video_s"].to_numpy()), 3)).all()
+    # each clip shows its own third of the pitch: the ball is there on (almost) all of its frames
+    tr = final.tracking.frames
+    d, _ = final.tracking.team_frame(SPAIN, tr["ball_X"].to_numpy(), tr["ball_Y"].to_numpy(), tr["period"].to_numpy())
+    third = pd.Series(moment_of(d), index=tr["video_s"].to_numpy())
+    share = [(third.loc[c.start_video_s : c.end_video_s - 1e-6].dropna() == c.moment).mean() for c in cl.itertuples()]
+    assert np.mean(share) > 0.97 and np.mean(np.array(share) < 0.9) < 0.03
     assert (
         cl["start_video_s"].iloc[1:].to_numpy() >= cl["end_video_s"].iloc[:-1].to_numpy() - 1e-6
     ).all()  # no overlap
@@ -197,6 +205,15 @@ def test_labels_of_clips_that_no_longer_exist_do_not_count(running):
     _, _, body = _get(base + "/api/clips")
     data = json.loads(body)
     assert data["labels"] == {} and data["summary"]["reviewed"] == 0
+    assert data["summary"]["earlier"] == 1  # kept in the file (training uses its time window), shown as such
+    status, out = _post(base + "/api/label", {"clip_id": "1-2-offensive-5-finishing-300", "label": L.UNCLEAR})
+    assert status == 200 and out["status"] == L.UNCLEAR and out["summary"]["earlier"] == 1
+    assert L.load_labels(app.labels_file)["clip_id"].tolist() == ["old-clip", "1-2-offensive-5-finishing-300"]
+
+
+def test_the_page_has_a_button_for_clips_without_a_system():
+    page = (Path(S.__file__).parent / "page.html").read_text(encoding="utf-8")
+    assert '"Impossible to identify")' in page and 'save(clip, "unclear", st, all)' in page
 
 
 @requires_tracking

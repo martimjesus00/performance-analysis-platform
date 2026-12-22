@@ -1,9 +1,11 @@
 """Clips of the game by phase and moment, each with a suggested system (input of the review tool).
 
 Phase 'offensive' (implemented): the team's organised offensive phase, cut into clips by moment
-(build-up, progression, finishing) inside each possession. The moment of each frame is first
-smoothed inside the possession: a stretch shorter than `clips.min_moment_s` (the ball crossing a
-line and coming back) joins the longer neighbouring stretch. A clip is then a run of frames of one
+inside each possession. The moment of a frame is the third where the ball is (own third build-up,
+middle third progression, last third finishing; pap.model.phases.moment_of). It is first smoothed
+inside the possession, only against flicker at a line: a stretch shorter than `clips.min_moment_s`
+(the ball touching a line and coming back) joins the longer neighbouring stretch, so that a clip keeps
+to its third. A clip is then a run of frames of one
 moment in one possession; it continues over gaps up to `clips.bridge_gap_s` (frames whose moment is
 unknown because the ball is not tracked, or frames skipped by the formation detection) and is
 dropped when shorter than `clips.min_seconds`. A possession gives at most `clips.max_per_moment`

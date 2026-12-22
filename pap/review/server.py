@@ -48,6 +48,15 @@ class ReviewApp:
         self.systems = {int(n): systems(int(n)) for n in sorted(set(clips["n_players"]))}
         self.lock = threading.Lock()
 
+    def summary(self) -> Dict:
+        """Agreement over the labels of the current clips, and how many labels belong to clips cut by
+        earlier settings (they stay in the file for training, by their time window)."""
+        labels = L.load_labels(self.labels_file)
+        current = labels["clip_id"].isin(self.clips.index)
+        out = L.agreement(labels[current])
+        out["earlier"] = int((~current).sum())
+        return out
+
     def payload(self) -> Dict:
         labels = L.load_labels(self.labels_file)
         labels = labels[labels["clip_id"].isin(self.clips.index)]  # labels of clips that still exist
@@ -62,7 +71,7 @@ class ReviewApp:
             "labels": dict(zip(labels["clip_id"], labels["label"])),
             "systems": {str(n): s for n, s in self.systems.items()},
             "display": {s["name"]: s["display"] for v in self.systems.values() for s in v},
-            "summary": L.agreement(labels),
+            "summary": self.summary(),
         }
 
     def label(self, clip_id: str, label: str) -> Dict:
@@ -74,7 +83,7 @@ class ReviewApp:
             raise ValueError("unknown system for this number of players")
         with self.lock:
             row = L.save_label(self.labels_file, clip, label, rules=self.rules)
-            summary = L.agreement(L.load_labels(self.labels_file), clip_ids=self.clips.index)
+            summary = self.summary()
         return {"ok": True, "status": row["status"], "summary": summary}
 
 

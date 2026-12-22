@@ -107,15 +107,15 @@
     "sync_smooth_steps": 3
   },
   "clips": {
-    "_comment": "Review clips (pap.analysis.clips): one clip per moment (build-up, progression, finishing) inside each possession of the organised offensive phase, with the system suggested on most of its frames.",
+    "_comment": "Review clips (pap.analysis.clips): one clip per moment (the third where the ball is: build-up, progression, finishing) inside each possession of the organised offensive phase, with the system suggested on most of its frames. A clip keeps to its third: only stretches shorter than min_moment_s at a line are absorbed, and the player shows the clip window itself (pre_s/post_s 0).",
     "min_seconds": 2.0,
-    "min_moment_s": 3.0,
+    "min_moment_s": 0.5,
     "max_per_moment": 2,
     "review_per_match": 100,
     "review_max_estimated_share": 0.6,
     "bridge_gap_s": 1.0,
-    "pre_s": 1.0,
-    "post_s": 1.0
+    "pre_s": 0.0,
+    "post_s": 0.0
   },
   "visibility": {
     "_comment": "Observed (VISIBLE) vs estimated (off-camera) tracking positions; see pap/analysis/visibility.py. Coverage = observed frames / frames of a player.",
