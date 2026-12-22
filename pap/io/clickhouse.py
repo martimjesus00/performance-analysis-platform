@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import argparse
 import os
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -28,6 +28,16 @@ from pap.model.match import EVENT_COLUMNS, MatchData
 
 PERIOD_START_S = {"1H": 0, "2H": 2700, "1E": 5400, "2E": 6300, "P": 7200}  # match clock at each period start
 TABLE_ENV = {"events": "CLICKHOUSE_EVENTS_TABLE", "matches": "CLICKHOUSE_MATCHES_TABLE"}  # names live in .env
+WYSCOUT_SCALE = 100.0  # Wyscout locations run 0-100 along each axis
+VERSION_COLUMNS = ("_version", "version")  # a store may keep several versions of a row
+MATCH_ID_COLUMNS = ("match_id", "wyscout_match_id", "id")  # the matches table's match id, first one present
+# location columns of the common schema (x with its y): converted together when the store keeps metres
+LOCATION_PAIRS = (
+    ("x", "y"),
+    ("end_x", "end_y"),
+    ("possession_start_x", "possession_start_y"),
+    ("possession_end_x", "possession_end_y"),
+)
 
 # target column -> candidate source columns (first one present wins)
 COLUMN_ALIASES: Dict[str, List[str]] = {
@@ -56,7 +66,7 @@ COLUMN_ALIASES: Dict[str, List[str]] = {
     "end_y": ["pass_end_location_y", "pass_end_y", "end_location_y", "end_y"],
     "carry_end_x": ["carry_end_location_x", "carry_end_x"],
     "carry_end_y": ["carry_end_location_y", "carry_end_y"],
-    "pass_accurate": ["pass_accurate"],
+    "pass_accurate": ["pass_accurate", "is_accurate"],
     "pass_length": ["pass_length"],
     "pass_height": ["pass_height"],
     "recipient_id": ["pass_recipient_id", "recipient_id"],
@@ -132,8 +142,54 @@ def _flag(v) -> Optional[bool]:
     return bool(v)
 
 
+def _whole(values: pd.Series) -> bool:
+    v = values.dropna().astype(float)
+    return bool(np.isclose(v, np.round(v)).all())
+
+
+def location_scale(df: pd.DataFrame) -> Optional[Tuple[float, float]]:
+    """Divisors (x, y) that turn the store's event locations into Wyscout units; None when they are
+    Wyscout units already.
+
+    `clickhouse.location_units`: 'wyscout'; 'metres' (Wyscout units scaled to `clickhouse.store_pitch_m`);
+    'auto': metres when every location is a whole Wyscout unit once divided back, but not as it is
+    (Wyscout gives whole units). Raises when no reading fits (locations beyond 0-100 that are not whole
+    units in metres): the store's convention must then be set by hand."""
+    mode = config.get("clickhouse", "location_units")
+    if mode not in ("auto", "wyscout", "metres"):
+        raise ValueError(f"clickhouse.location_units must be 'auto', 'wyscout' or 'metres', not {mode!r}")
+    length, width = (float(v) for v in config.get("clickhouse", "store_pitch_m"))
+    scale = (length / WYSCOUT_SCALE, width / WYSCOUT_SCALE)
+    if mode != "auto":
+        return scale if mode == "metres" else None
+    xs = pd.concat([pd.to_numeric(df[cx], errors="coerce") for cx, _ in LOCATION_PAIRS]).dropna()
+    ys = pd.concat([pd.to_numeric(df[cy], errors="coerce") for _, cy in LOCATION_PAIRS]).dropna()
+    if xs.empty or ys.empty:
+        return None
+    if _whole(xs / scale[0]) and _whole(ys / scale[1]) and not (_whole(xs) and _whole(ys)):
+        return scale
+    if xs.max() > WYSCOUT_SCALE or ys.max() > WYSCOUT_SCALE:
+        raise ValueError(
+            "event locations go beyond Wyscout's 0-100 and are not whole Wyscout units scaled to "
+            "clickhouse.store_pitch_m: set clickhouse.location_units"
+        )
+    return None
+
+
+def latest_versions(raw: pd.DataFrame) -> pd.DataFrame:
+    """One row per event: the newest version when the store keeps several (a version column)."""
+    eid = resolve_columns(raw.columns).get("event_id")
+    if eid is None or not raw[eid].duplicated().any():
+        return raw
+    version = next((c for c in raw.columns if c.lower() in VERSION_COLUMNS), None)
+    if version is None:
+        raise RuntimeError("events repeated with no version column to choose between them: check the table")
+    return raw.sort_values(version, kind="mergesort").drop_duplicates(subset=[eid], keep="last")
+
+
 def map_events(raw: pd.DataFrame, match_id: int) -> pd.DataFrame:
-    """Map a raw ClickHouse events frame onto EVENT_COLUMNS."""
+    """Map a raw ClickHouse events frame onto EVENT_COLUMNS: the same events as the Wyscout file loader
+    (locations in Wyscout units, `location_scale`; aerial duels and events per possession as in the files)."""
     cols = resolve_columns(raw.columns)
     df = pd.DataFrame(index=raw.index)
 
@@ -187,6 +243,21 @@ def map_events(raw: pd.DataFrame, match_id: int) -> pd.DataFrame:
     ]
     for c in num:
         df[c] = pd.to_numeric(df[c], errors="coerce")
+    scale = location_scale(df)
+    if scale is not None:
+        whole = config.get("clickhouse", "location_units") == "auto"  # detected: every value is a whole unit
+        for pair in LOCATION_PAIRS:
+            for c, divisor in zip(pair, scale):
+                units = df[c] / divisor
+                df[c] = np.round(units) if whole else units
+    # the store may keep video times as 32-bit floats: back to Wyscout's milliseconds
+    df["video_s"] = df["video_s"].map(lambda v: round(v, 3))
+    # Wyscout's files give a duel with an aerialDuel object the type aerial_duel (see the file loader)
+    aerial = df["duel_type"].isna() & df["type"].eq("duel") & df["secondary"].map(lambda t: "aerial_duel" in t)
+    df.loc[aerial, "duel_type"] = "aerial_duel"
+    if cols.get("possession_events_n") is None:  # as in Wyscout's files: the events of the possession
+        counts = df["possession_id"].map(df["possession_id"].value_counts())
+        df["possession_events_n"] = counts.where(df["possession_id"].notna())
     df = df[EVENT_COLUMNS].sort_values(["match_s", "event_id"], kind="mergesort").reset_index(drop=True)
     return df
 
@@ -272,7 +343,8 @@ class ClickHouseSource:
     def load_match(self, match_id: int) -> MatchData:
         """Events of one match: named columns only, bounded by match_id and a row cap."""
         available = self.columns("events")
-        wanted = sorted({c for c in resolve_columns(available).values() if c} | {"match_id"})
+        versions = {c for c in available if c.lower() in VERSION_COLUMNS}
+        wanted = sorted({c for c in resolve_columns(available).values() if c} | {"match_id"} | versions)
         cap = int(config.get("clickhouse", "max_events_per_match"))
         select = ", ".join(f"`{c}`" for c in wanted)
         events_table = self.table("events")
@@ -284,12 +356,14 @@ class ClickHouseSource:
             raise LookupError(f"No events for match {match_id} in {events_table}")
         if len(raw) > cap:
             raise RuntimeError(f"match {match_id}: more than {cap} event rows (duplicated versions?); check the table")
-        return match_from_raw(raw, match_id, self._match_meta(match_id))
+        return match_from_raw(latest_versions(raw), match_id, self._match_meta(match_id))
 
     def _match_meta(self, match_id: int) -> dict:
         try:
+            cols = set(self.columns("matches"))
+            key = next((c for c in MATCH_ID_COLUMNS if c in cols), "match_id")
             m = self.query_df(
-                f"SELECT * FROM {self.table('matches')} WHERE match_id = {{mid:Int64}} LIMIT 1",
+                f"SELECT * FROM {self.table('matches')} WHERE {key} = {{mid:Int64}} LIMIT 1",
                 {"mid": int(match_id)},
             )
         except Exception:  # pragma: no cover - meta is optional

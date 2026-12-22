@@ -161,6 +161,8 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
             "name fragments: a SELECT whose text contains one (normally in a table name) needs a match_id "
             "filter and named columns (PreToolUse hook)",
         ),
+        "location_units": (str, "how the store keeps event locations: 'wyscout' (0-100), 'metres' or 'auto'"),
+        "store_pitch_m": (NUMS, "pitch (length, width) in metres a store keeping metres scales Wyscout units to"),
     },
 }
 # Sections whose keys are approved definitions for components still to be built (Phase 1 and reports).

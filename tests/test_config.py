@@ -201,6 +201,7 @@ NAMED_CONSTANTS = {
     "_CHUNK",
     "FPS_SAMPLE_FRAMES",
     "MS_PER_S",
+    "WYSCOUT_SCALE",  # clickhouse: Wyscout locations run 0-100 along each axis (format, not a threshold)
 }
 EXEMPT_INT_DEFAULTS = {("manifest.py", "block_mb"), ("clickhouse.py", "limit")}
 

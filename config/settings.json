@@ -142,11 +142,13 @@
   },
 
   "clickhouse": {
-    "_comment": "Limits for the ClickHouse event store (database and table names live in .env). mcp_max_rows and large_tables are enforced on MCP queries by .claude/hooks/pre_tool_guard.py; large_tables holds name fragments: a SELECT whose text contains one of them (normally in a table name) needs a match_id filter and named columns; matching the whole query text fails closed.",
+    "_comment": "Limits and conventions of the ClickHouse event store (database and table names live in .env). location_units: how the store keeps event locations: wyscout (0-100), metres (Wyscout units scaled to store_pitch_m) or auto (metres when every location is a whole Wyscout unit once divided back, and not as it is). mcp_max_rows and large_tables are enforced on MCP queries by .claude/hooks/pre_tool_guard.py; large_tables holds name fragments: a SELECT whose text contains one of them (normally in a table name) needs a match_id filter and named columns; matching the whole query text fails closed.",
     "connect_timeout_s": 15,
     "send_receive_timeout_s": 120,
     "max_events_per_match": 20000,
     "mcp_max_rows": 1000,
-    "large_tables": ["tracking", "events"]
+    "large_tables": ["tracking", "events"],
+    "location_units": "auto",
+    "store_pitch_m": [105.0, 68.0]
   }
 }

@@ -23,7 +23,7 @@ Each match is described by `data/manifests/<match_id>.json` (files, sizes, check
 
 ## ClickHouse event store (optional)
 - Read-only access over HTTPS (port 443) to a Wyscout-style event store. Credentials, database and table names only in `.env` (template `.env.example`); nothing about a specific deployment is versioned.
-- Ingestion path: `pap/io/clickhouse.py` (named columns, `match_id` filter, row cap, timeouts from `config/settings.json`). Exploration: MCP server `clickhouse` (read-only; queries checked by the PreToolUse hook). Column aliases are not yet verified against a live schema.
+- Ingestion path: `pap/io/clickhouse.py` (named columns, `match_id` filter, row cap, timeouts from `config/settings.json`). Exploration: MCP server `clickhouse` (read-only; queries checked by the PreToolUse hook). Column aliases checked against a live store's schema (2026-12-22); locations kept in metres become Wyscout units again (`clickhouse.location_units`) and the newest version of each event is kept, so the store and the files give the same events.
 
 ## Reference match: World Cup 2026 final (Wyscout 5828004)
 Spain 1-0 Argentina a.e.t. (Ferrán Torres, second half of extra time). Argentina had no shot in the first 90 minutes; E. Fernández was sent off at 92:23 (video 5798.7 s). Events (2,178), tracking (211,300 frames) and video (8,452.9 s, 1080p60) share one clock; the video offset drifts from +0.10 s at the start of the file to -0.78 s at its end (`offset_s` +0.099, `offset_rate` -1.042e-4 s per s), verified at frame level with the ball on calibrated broadcast frames (D-015).
