@@ -20,7 +20,9 @@
     "transition_s": 10.0,
     "transition_start_types": ["transition_low", "transition_medium", "transition_high", "counterattack"],
     "set_piece_types": ["corner", "free_kick", "direct_free_kick", "free_kick_cross", "penalty"],
-    "set_piece_possession_tags": ["corner", "penalty", "free_kick_cross", "direct_free_kick"]
+    "set_piece_possession_tags": ["corner", "penalty", "free_kick_cross", "direct_free_kick"],
+    "kick_off_spot": [50, 50],
+    "kick_off_spot_tolerance": 2
   },
 
   "possessions": {

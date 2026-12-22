@@ -11,15 +11,18 @@ from pap.model.possessions import label_video_times
 
 # Event-level phase counts on 5828004 (public set-piece rule). P3 changed no event label; the owner's
 # transition rule of 2026-12-22 (D-016: the first 10 s of every possession won in open play) did, on
-# purpose: before it Spain had 847 offensive / 100 transition events and Argentina 517 / 97.
+# purpose: before it Spain had 847 offensive / 100 transition events and Argentina 517 / 97. Kick-offs
+# (not tagged by Wyscout) were then found and made restarts, as D-016 says (before: Spain 639 / 308,
+# Argentina 354 / 260).
 EVENT_COUNTS = {
-    SPAIN: {"offensive": 639, "set_piece": 323, "transition": 308, None: 39},
-    ARGENTINA: {"offensive": 354, "set_piece": 217, "transition": 260, None: 38},
+    SPAIN: {"offensive": 656, "set_piece": 323, "transition": 291, None: 39},
+    ARGENTINA: {"offensive": 368, "set_piece": 217, "transition": 246, None: 38},
 }
-# Frame-level seconds at 5 Hz under the same rules (before D-016: transition 186.6 s and 150.2 s).
+# Frame-level seconds at 5 Hz under the same rules (before D-016: transition 186.6 s and 150.2 s;
+# before the kick-offs were found: transition 525.6 s and 429.6 s, offensive 1438.2 s and 715.0 s).
 FRAME_SECONDS = {
-    SPAIN: {"set_piece": 739.2, "transition": 525.6, "offensive": 1438.2},
-    ARGENTINA: {"set_piece": 378.0, "transition": 429.6, "offensive": 715.0},
+    SPAIN: {"set_piece": 739.2, "transition": 505.6, "offensive": 1458.2},
+    ARGENTINA: {"set_piece": 378.0, "transition": 402.2, "offensive": 742.4},
 }
 UNASSIGNED_S = 70.0  # in-play time without a Wyscout possession: unassigned for both teams (P3)
 
@@ -106,6 +109,19 @@ def test_lone_goal_kicks_are_static_build_up(final_events):
     assert len(lone) == 3
     assert (lone["phase"] == "offensive").all() and lone["static_build_up"].all()
     assert (lone["possession_key"] < 0).all() and (lone["poss_start_type"] == "goal_kick").all()
+
+
+@requires_final
+def test_kick_offs_are_restarts(final_events):
+    """Wyscout does not tag kick-offs: the four period starts and the kick-off after the goal are
+    found (a pass from the centre spot opening a period or following a goal) and begin no transition."""
+    table = phases.possession_phases(final_events)
+    kick = table[table["start_type"] == "kick_off"]
+    assert kick["period"].tolist() == ["1H", "2H", "1E", "2E", "2E"]
+    assert (kick["origin"] == "open_play").all()
+    assert (kick["transition_end_s"] == kick["start_video_s"]).all()
+    # a recovery near the centre spot in the middle of a half is not a kick-off
+    assert not ((table["period"] == "2H") & (table["start_type"] == "kick_off") & (table["start_video_s"] > 3000)).any()
 
 
 @requires_final

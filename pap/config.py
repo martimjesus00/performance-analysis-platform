@@ -42,6 +42,8 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "transition_start_types": (STRS, "Wyscout possession types that start a transition"),
         "set_piece_types": (STRS, "possession start types treated as set pieces (provisional, D-007)"),
         "set_piece_possession_tags": (STRS, "possession types that make a possession a set piece, in priority order"),
+        "kick_off_spot": (NUMS, "centre spot in Wyscout units (x, y): where a kick-off pass starts"),
+        "kick_off_spot_tolerance": (NUM, "Wyscout units around the centre spot that still count as a kick-off"),
     },
     "possessions": {
         "max_event_gap_s": (NUM, "a gap between events longer than this is a stoppage"),

@@ -88,6 +88,26 @@ def _start_type(types: Iterable[str], first_type: Optional[str]) -> str:
     return "open_play"
 
 
+def _kick_offs(ev: pd.DataFrame, first: pd.DataFrame, clock: str) -> np.ndarray:
+    """Possessions that start with a kick-off, which Wyscout does not tag: the first possession of a
+    period or the first after a goal, when it starts with a pass from the centre spot
+    (`phases.kick_off_spot` +- `phases.kick_off_spot_tolerance`, Wyscout units)."""
+    cx, cy = (float(v) for v in config.get("phases", "kick_off_spot"))
+    tol = float(config.get("phases", "kick_off_spot_tolerance"))
+    start = pd.to_numeric(first[clock], errors="coerce")
+    candidates = {starts.idxmin() for _, starts in start.groupby(first["period"]) if starts.notna().any()}
+    goal = ev["shot_goal"].eq(True) | ev["secondary"].map(
+        lambda s: "own_goal" in s if isinstance(s, (list, tuple, np.ndarray)) else False
+    )
+    for period, t in zip(ev.loc[goal, "period"], pd.to_numeric(ev.loc[goal, clock], errors="coerce")):
+        later = start[(first["period"] == period) & (start > t)]
+        if len(later):
+            candidates.add(later.idxmin())
+    x, y = pd.to_numeric(first["x"], errors="coerce"), pd.to_numeric(first["y"], errors="coerce")
+    at_spot = first["type"].eq("pass") & ((x - cx).abs() <= tol) & ((y - cy).abs() <= tol)
+    return first.index.isin(list(candidates)) & at_spot.to_numpy(dtype=bool)
+
+
 PHASE_TABLE_COLUMNS = [
     "team_id",
     "period",
@@ -131,6 +151,7 @@ def possession_phases(md: MatchData) -> pd.DataFrame:
     type in WON_IN_OPEN_PLAY: Wyscout's transition types or no restart at all, e.g. a duel won or an
     interception): its first `phases.transition_s` seconds are the defence-to-attack transition
     (until transition_end_s); otherwise 'open_play' (a restart: goal kick, throw-in, free kick, kick-off).
+    Kick-offs are not tagged by Wyscout: they are found by `_kick_offs` (start type 'kick_off').
     Lone restarts (a goal kick or a penalty with no Wyscout possession) are pseudo-possessions of the
     kicking team that start with that restart (a lone goal kick is a static build-up).
     This table is the only place where the phase rules live; events and frames both read it.
@@ -165,6 +186,7 @@ def possession_phases(md: MatchData) -> pd.DataFrame:
     types = first["possession_types"].map(lambda t: set(t) if isinstance(t, (list, tuple, np.ndarray)) else set())
     table["start_type"] = [_start_type(t, f) for t, f in zip(types, first["type"])]
     table.loc[lone, "start_type"] = first.loc[lone, "type"]
+    table.loc[_kick_offs(ev, first, clock), "start_type"] = "kick_off"
     table["start_d"] = wyscout_to_team_m(first["x"].astype(float), first["y"].astype(float))[0]
     is_tr = pd.Series(
         table["start_type"].isin(WON_IN_OPEN_PLAY).to_numpy() | types.map(lambda t: bool(t & trans_types)).to_numpy(),
