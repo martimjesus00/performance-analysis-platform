@@ -54,7 +54,7 @@ def test_offensive_clips_of_the_reference_match(final):
     cl = C.offensive_clips(final, SPAIN)
     assert list(cl.columns) == C.CLIP_COLUMNS and len(cl) > 100 and cl["clip_id"].is_unique
     assert set(cl["moment"]) == set(F.MOMENTS) and (cl["seconds"] >= config.get("clips", "min_seconds")).all()
-    assert (cl["start_file_s"] == (cl["start_video_s"] - final.video_offset_s).round(3)).all()
+    assert (cl["start_file_s"] == np.round(final.file_time(cl["start_video_s"].to_numpy()), 3)).all()
     assert (
         cl["start_video_s"].iloc[1:].to_numpy() >= cl["end_video_s"].iloc[:-1].to_numpy() - 1e-6
     ).all()  # no overlap

@@ -54,6 +54,7 @@ def _manifest_summary(match_id: int, hashes: bool = False) -> dict:
         "missing": [r["role"] for r in rows if not r["exists"]],
         "size_mismatch": [r["role"] for r in rows if r["size_ok"] is False],
         "offset_s": (m.get("video") or {}).get("offset_s"),
+        "offset_rate": (m.get("video") or {}).get("offset_rate", 0.0) if m.get("video") else None,
         "offset_status": (m.get("video") or {}).get("offset_status"),
     }
     if hashes:
@@ -288,12 +289,11 @@ def cmd_clips(args) -> int:
         sel = sel[sel["period"] == args.period]
     manifest = find_manifest(md.match_id) or {}
     video = manifest.get("video") or {}
-    offset = float(video.get("offset_s", 0.0))
     duration = video.get("duration_s")
     code = f"{md.team_name(team_id)} {args.type}"
     instances: List[Instance] = []
     for r in sel.itertuples():
-        w = window(r.video_s, offset, duration_s=duration)
+        w = window(r.video_s, md.offset_at(r.video_s), duration_s=duration)
         if w is None:
             continue
         labels = {"Period": r.period, "Match clock": match_clock_label(r.match_s), "Player": r.player_name or ""}
@@ -308,7 +308,8 @@ def cmd_clips(args) -> int:
             "code": code,
             "instances": len(instances),
             "out": str(out),
-            "offset_s": offset,
+            "offset_s": md.video_offset_s,
+            "offset_rate": md.video_offset_rate,
             "offset_status": video.get("offset_status", "no manifest"),
         }
     )
@@ -367,7 +368,9 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--landmarks", help="JSON (or a JSON file): landmark name or 'X,Y' -> [u, v] pixel in the frame")
     b.add_argument("--calibration", help="a calibration JSON saved by an earlier run, instead of --landmarks")
     b.add_argument(
-        "--offset", type=float, help="video offset (s): tracking time = file time + offset (default: manifest)"
+        "--offset",
+        type=float,
+        help="video offset (s): tracking time = file time + offset (default: the manifest's, with its drift)",
     )
     b.add_argument("--check-sync", action="store_true", help="also estimate the offset from the players in the frame")
     b.add_argument("--list-landmarks", action="store_true", help="print the landmark names and their pitch coordinates")

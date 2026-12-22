@@ -62,7 +62,8 @@ def load_match(
 
     source="files": Wyscout JSON from the manifest's events.path (or `path`).
     source="clickhouse": events from a ClickHouse event store (credentials, database and tables in .env).
-    `video_offset_s` overrides the manifest offset (seconds; file time = video_s - offset).
+    `video_offset_s` overrides the manifest offset with a fixed one (seconds; file time = video_s -
+    offset, no drift). Otherwise the manifest's `offset_s` and `offset_rate` apply (MatchData.file_time).
     `set_piece_rules`: 'auto' (default: confidential rules when installed), 'provisional' or
     'confidential' (see pap.model.set_pieces).
     """
@@ -100,6 +101,7 @@ def load_match(
         md.video_offset_s = float(video_offset_s)
     elif md.video_path or video_meta:
         md.video_offset_s = float(video_meta.get("offset_s", 0.0))
+        md.video_offset_rate = float(video_meta.get("offset_rate", 0.0))
         if video_meta.get("offset_status", "unverified") == "unverified":
             md.notes.append("Video offset unverified: clip timings may be shifted.")
     md.set_piece_rules = resolve_mode(set_piece_rules)

@@ -12,7 +12,7 @@ You are the video verifier. You check analytics against what the broadcast actua
 - The claim to verify and its timestamps (`video_s`), e.g. "Spain build-up structure GK-2-4-1-3 at 754.2 s", "goal at 7283.1 s".
 
 ## How to work
-1. Extract only the stills you need (usually 1–3 per claim) at `t = video_s - offset_s`:
+1. Extract only the stills you need (usually 1–3 per claim) at `t = (video_s - offset_s) / (1 + offset_rate)` (the manifest offset and its drift; `offset_rate` is 0 when absent):
    `ffmpeg -loglevel error -ss <t> -i <video> -frames:v 1 -vf scale=960:-1 data/processed/video_checks/<name>.jpg`
 2. Look at each still (Read the image). Describe what is visible: score bug and clock, ball, players in view, camera framing.
 3. Compare with the claim and with the tracking at that time (`.venv/bin/python -m pap.cli` helpers when available). Remember that a broadcast shows only part of the pitch: players outside the frame are tracking estimates, not observations.

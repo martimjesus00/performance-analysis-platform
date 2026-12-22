@@ -19,11 +19,14 @@ Each match is described by `data/manifests/<match_id>.json` (files, sizes, check
 
 ## Match video
 - Full-match broadcast obtained by the author from a licensed video platform; never distributed.
-- Stored once in `data/video/<id>/`, never re-encoded. Offset to the event clock in the manifest, verified with stills (`data/processed/video_checks/`).
+- Stored once in `data/video/<id>/`, never re-encoded. Offset to the event clock in the manifest (with its drift, `offset_rate`, D-015), verified with stills and at frame level (`data/processed/video_checks/`).
 
 ## ClickHouse event store (optional)
 - Read-only access over HTTPS (port 443) to a Wyscout-style event store. Credentials, database and table names only in `.env` (template `.env.example`); nothing about a specific deployment is versioned.
 - Ingestion path: `pap/io/clickhouse.py` (named columns, `match_id` filter, row cap, timeouts from `config/settings.json`). Exploration: MCP server `clickhouse` (read-only; queries checked by the PreToolUse hook). Column aliases are not yet verified against a live schema.
 
 ## Reference match: World Cup 2026 final (Wyscout 5828004)
-Spain 1-0 Argentina a.e.t. (Ferrán Torres, second half of extra time). Argentina had no shot in the first 90 minutes; E. Fernández was sent off at 92:23 (video 5798.7 s). Events (2,178), tracking (211,300 frames) and video (8,452.9 s, 1080p60) share one clock; video offset -0.6 s, verified at frame level on calibrated broadcast frames (the tracking matches the image 0.6 s before the file time; earlier stills: 0 ± 1 s).
+Spain 1-0 Argentina a.e.t. (Ferrán Torres, second half of extra time). Argentina had no shot in the first 90 minutes; E. Fernández was sent off at 92:23 (video 5798.7 s). Events (2,178), tracking (211,300 frames) and video (8,452.9 s, 1080p60) share one clock; the video offset drifts from +0.10 s at the start of the file to -0.78 s at its end (`offset_s` +0.099, `offset_rate` -1.042e-4 s per s), verified at frame level with the ball on calibrated broadcast frames (D-015).
+
+## Training match: World Cup 2026 semi-final (Wyscout 5828002)
+England 1-2 Argentina (15 July 2026; A. Gordon; E. Fernández, L. Martínez). Events, tracking (25 fps) and video (6,301.7 s, 1080p60) share one clock; the video offset drifts from +0.11 s at the start of the file to -0.58 s at its end (`offset_s` +0.105, `offset_rate` -1.085e-4 s per s), verified at frame level with the ball (D-015). Used with the final to train the suggested systems of the clip review (D-014).

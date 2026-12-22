@@ -133,7 +133,10 @@ class MatchData:
     source: str = ""
     tracking: Optional[TrackingData] = None
     video_path: Optional[str] = None
+    # Video clock: video_s = file_s + offset, where offset = video_offset_s + video_offset_rate * file_s
+    # (the rate is a clock drift between the video file and the match clock; 0 when none was measured).
     video_offset_s: float = 0.0
+    video_offset_rate: float = 0.0
     physical: Optional[pd.DataFrame] = None
     notes: List[str] = field(default_factory=list)
     # Set-piece rules for this match: 'provisional' or 'confidential' (resolved from 'auto' when the
@@ -164,6 +167,20 @@ class MatchData:
             if name_l in info.get("name", "").lower():
                 return int(tid)
         raise KeyError(f"Team '{name}' not in match {self.match_id}: {[t['name'] for t in self.teams.values()]}")
+
+    def file_time(self, video_s):
+        """Seconds into the video file of an instant on the match clock (`video_s`); arrays work too."""
+        t = (np.asarray(video_s, dtype=float) - self.video_offset_s) / (1.0 + self.video_offset_rate)
+        return float(t) if t.ndim == 0 else t
+
+    def tracking_time(self, file_s):
+        """Match clock (`video_s`) of the instant shown `file_s` seconds into the video file."""
+        t = self.video_offset_s + (1.0 + self.video_offset_rate) * np.asarray(file_s, dtype=float)
+        return float(t) if t.ndim == 0 else t
+
+    def offset_at(self, video_s: float) -> float:
+        """Video offset (`video_s - file_s`) at an instant of the match clock."""
+        return float(video_s) - self.file_time(float(video_s))
 
     def score_line(self) -> str:
         """Final score including extra time (penalty shoot-outs are not goals)."""

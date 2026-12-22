@@ -1,8 +1,9 @@
 """Sportscode / Hudl XML timelines from analysis windows.
 
 An instance is a window of the match video with a code (row) and optional labels. Times in
-the XML are seconds from the start of the video file: `file_s = video_s - offset_s`
-(offset from the match manifest). Windows are clamped to [0, duration] and to `max_clip_s`.
+the XML are seconds from the start of the video file: `file_s = video_s - offset_s`, with the
+match's offset at that instant (`MatchData.offset_at`: the manifest offset and its drift). Windows
+are clamped to [0, duration] and to `max_clip_s`.
 """
 
 from __future__ import annotations

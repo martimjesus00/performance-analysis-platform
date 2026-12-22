@@ -5,7 +5,9 @@ paths from it instead of guessing file names, and `verify()` checks that the fil
 the ones the analysis was validated on (sizes always; checksums on request).
 
 Clock convention (see .claude/rules/coordinates.md): Wyscout `videoTimestamp` = tracking
-`videoTimeMs / 1000` = `video_s`; time inside the video file = `video_s - video.offset_s`.
+`videoTimeMs / 1000` = `video_s`; time inside the video file =
+`(video_s - video.offset_s) / (1 + video.offset_rate)`. `offset_rate` (optional, default 0) is a
+clock drift: the offset changes by `offset_rate` seconds per second of video.
 """
 
 from __future__ import annotations
@@ -68,6 +70,9 @@ def validate_manifest(m: dict) -> None:
             raise ManifestError(f"video.offset_status must be one of {OFFSET_STATUSES}")
         if not isinstance(video.get("offset_s"), (int, float)):
             raise ManifestError("video.offset_s must be a number (seconds)")
+        rate = video.get("offset_rate", 0.0)
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not -1 < rate < 1:
+            raise ManifestError("video.offset_rate must be a number between -1 and 1 (seconds per second)")
 
 
 def load_manifest(match_id: int, path: Optional[Path] = None) -> dict:

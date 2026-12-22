@@ -20,7 +20,7 @@ data/manifests/<id>.json ──► pap/io (sources → common model) ──► p
 
 ## Conventions
 - **Coordinates:** team frame (metres, `d` depth from own goal line, `w` width from attacking-left touchline). Conversions only through `wyscout_to_team_m` and `TrackingData.team_frame`.
-- **Clock:** `video_s` everywhere; `match_s` only for labels. Video file time = `video_s - offset_s`.
+- **Clock:** `video_s` everywhere; `match_s` only for labels. Video file time = `(video_s - offset_s) / (1 + offset_rate)`, through `MatchData.file_time` / `tracking_time` (D-015).
 - **Periods:** `1H`, `2H`, `1E`, `2E`, `P` (penalty shoot-out, never counted as match goals).
 - **Players on the pitch:** `pap.model.availability` (lineups, substitutions, dismissals). Tracking presence is not proof of being on the pitch (the provider keeps dismissed players).
 - **Observed vs estimated:** tracking rows keep `visible`; analyses choose a visibility policy (`pap.analysis.visibility`) and report a confidence label.

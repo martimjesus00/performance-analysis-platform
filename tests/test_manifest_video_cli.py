@@ -62,6 +62,9 @@ def _minimal():
         (lambda m: m.pop("periods"), "missing keys"),
         (lambda m: m["video"].update(offset_status="ok"), "offset_status"),
         (lambda m: m["video"].update(offset_s="0"), "offset_s"),
+        (lambda m: m["video"].update(offset_rate="0"), "offset_rate"),
+        (lambda m: m["video"].update(offset_rate=True), "offset_rate"),
+        (lambda m: m["video"].update(offset_rate=-1.0), "offset_rate"),
         (lambda m: m.update(periods={"1H": [10, 5]}), "start < end"),
         (lambda m: m["orientation"].update(l2r_team_by_period={"2H": 1}), "unknown periods"),
         (lambda m: m.update(tracking={"path": "t.parquet"}), "fps"),
@@ -171,10 +174,9 @@ def test_cli_clips_xml(tmp_path, final_events):
     assert json.loads(out)["instances"] == len(inst) == n_shots
     goals = [i for i in inst if i.labels.get("Outcome") == "goal"]
     assert len(goals) == 1 and goals[0].labels["Period"] == "2E"
-    offset = json.loads((ROOT / "data" / "manifests" / f"{FINAL_ID}.json").read_text(encoding="utf-8"))["video"][
-        "offset_s"
-    ]
-    assert goals[0].start == pytest.approx(7283.117 - 4.0 - offset, abs=0.01)  # file time = video time - offset
+    video = json.loads((ROOT / "data" / "manifests" / f"{FINAL_ID}.json").read_text(encoding="utf-8"))["video"]
+    file_s = (7283.117 - video["offset_s"]) / (1 + video.get("offset_rate", 0.0))  # the offset drifts
+    assert goals[0].start == pytest.approx(file_s - 4.0, abs=0.01)
 
 
 # ------------------------------------------------------------------ ingestion script
@@ -204,4 +206,7 @@ def test_the_manifest_offset_applies_without_the_video_file(tmp_path):
 
     md = load_match(FINAL_ID, tracking=False, video_path=tmp_path / "absent.mp4")
     assert md.video_path is None or not Path(md.video_path).exists()
-    assert md.video_offset_s == pytest.approx(-0.6)  # file time = video time + 0.6 s
+    # the offset drifts: +0.10 s at the start of the file, -0.78 s at its end (D-015)
+    assert md.video_offset_s == pytest.approx(0.099) and md.video_offset_rate == pytest.approx(-1.042e-4)
+    assert md.offset_at(0.1) == pytest.approx(0.099, abs=0.001)
+    assert md.offset_at(8452.9) == pytest.approx(-0.78, abs=0.01)

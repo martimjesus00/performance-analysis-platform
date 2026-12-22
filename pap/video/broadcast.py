@@ -6,9 +6,10 @@ is linked from one touchline to the other, as an analyst links players in a tele
 ring is drawn on the pitch at each player's feet: solid when the tracking saw the player, dashed when
 the position is the provider's estimate.
 
-Video and tracking are synchronised by the match's video offset (`file_s = video_s - offset_s`,
-see pap.io.manifest); `estimate_offset` measures it on a calibrated frame: the projected feet of the
-players the tracking saw should stand under a player in the image.
+Video and tracking are synchronised by the match's video offset (`video_s = file_s + offset`, with
+the offset's drift: MatchData.tracking_time, see pap.io.manifest); `estimate_offset` measures it on a
+calibrated frame: the projected feet of the players the tracking saw should stand under a player in
+the image.
 """
 
 from __future__ import annotations
@@ -36,8 +37,11 @@ FFMPEG_TIMEOUT_S = 120
 
 
 def tracking_time(md: MatchData, file_s: float, offset_s: Optional[float] = None) -> float:
-    """Tracking clock (video_s) of the instant shown `file_s` seconds into the video file."""
-    return float(file_s) + float(md.video_offset_s if offset_s is None else offset_s)
+    """Tracking clock (video_s) of the instant shown `file_s` seconds into the video file (a given
+    `offset_s` replaces the match's offset and its drift)."""
+    if offset_s is not None:
+        return float(file_s) + float(offset_s)
+    return md.tracking_time(file_s)
 
 
 def extract_frame(video: Path, file_s: float, out: Path) -> Path:
@@ -92,7 +96,8 @@ def estimate_offset(
     search_s = config.get("calibration", "sync_search_s") if search_s is None else search_s
     blobs = player_pixels(rgb, H)
     times = md.tracking.frames["video_s"].to_numpy(float)
-    near = np.sort(times[np.abs(times - file_s - md.video_offset_s) <= search_s])
+    centre = md.tracking_time(file_s)  # the instant the match's offset (and drift) assigns to this frame
+    near = np.sort(times[np.abs(times - centre) <= search_s])
     if not len(near):
         raise ValueError("no tracking frame near this instant")
     raw = np.array([feet_score(md, H, blobs, t)[0] for t in near])
@@ -100,11 +105,11 @@ def estimate_offset(
     window = np.ones(k)
     smooth = np.convolve(raw, window, mode="same") / np.convolve(np.ones_like(raw), window, mode="same")
     best = int(np.argmax(smooth))
-    current = int(np.argmin(np.abs(near - file_s - md.video_offset_s)))
+    current = int(np.argmin(np.abs(near - centre)))
     return {
         "best_offset_s": round(float(near[best] - file_s), 3),
         "best_score": round(float(smooth[best]), 3),
-        "current_offset_s": round(float(md.video_offset_s), 3),
+        "current_offset_s": round(centre - float(file_s), 3),
         "current_score": round(float(smooth[current]), 3),
         "players": feet_score(md, H, blobs, float(near[best]))[1],
     }

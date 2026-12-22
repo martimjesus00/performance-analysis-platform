@@ -52,9 +52,10 @@
     "resolution": "1920x1080",
     "codec": "h264 + aac",
     "duration_s": 8452.904,
-    "offset_s": -0.6,
+    "offset_s": 0.099,
+    "offset_rate": -0.0001042,
     "offset_status": "verified_frame",
-    "offset_tolerance_s": 0.2,
+    "offset_tolerance_s": 0.1,
     "offset_evidence": [
       {"event": "1H kick-off (Argentina pass)", "video_s": 1.0, "still": "data/processed/video_checks/offset_t1.0.jpg",
        "visible": "players in kick-off positions, ball at the centre spot; Spain in the left half"},
@@ -69,9 +70,17 @@
       {"event": "Calibrated frame, 1E 100:42 (Spain in the opponent's box)", "video_s": 6801.74, "file_s": 6802.34,
        "visible": "ball and six identified players match the projected tracking at offset -0.62 s (median 13 px; 46 px at offset 0)"},
       {"event": "Calibrated frame, 2H 75:36 (Spain building up)", "video_s": 4791.24, "file_s": 4791.84,
-       "visible": "projected rings at offset -0.6 s sit at the feet of the Spain players"}
+       "visible": "projected rings at offset -0.6 s sit at the feet of the Spain players"},
+      {"event": "Ball in flight (ground pass), 1H 04:08", "file_s": 249.18, "offset_s": 0.08, "still": "data/processed/video_checks/5828004/ball_249.18.jpg",
+       "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits between the 0.0 and +0.1 s marks, nearer +0.1"},
+      {"event": "Ball in flight (ground pass), 1H 41:13", "file_s": 2474.94, "offset_s": -0.17, "still": "data/processed/video_checks/5828004/ball_2474.94.jpg",
+       "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits between the -0.2 and -0.1 s marks, nearer -0.2"},
+      {"event": "Ball at the passer's feet (pass starting), 1E 100:06", "file_s": 6766.42, "offset_s": -0.6, "still": "data/processed/video_checks/5828004/ball_6766.42.jpg",
+       "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits on the -0.6 s mark"},
+      {"event": "Ball in flight (ground pass), 1E 104:52", "file_s": 7051.7, "offset_s": -0.63, "still": "data/processed/video_checks/5828004/ball_7051.70.jpg",
+       "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits just past the -0.6 s mark"}
     ],
-    "offset_note": "Video duration equals the tracking timeline (8452.9 s); stills confirmed offset 0 within about 1 s. Frame-level check (2026-12-13, approved by the owner 2026-12-19): on calibrated broadcast frames (pap.video.camera) the tracked players and the ball project onto the players in the image when the tracking is read 0.6 s earlier than the file time (manual ball and feet matches on the 1E frame: -0.62 s; sync check from the players: -0.66 s on the 1E frame, -0.36 to -0.62 s on the 2H frame). Hence offset -0.6 s (file_s = video_s + 0.6); the event stills above stay consistent with it within their 1 s tolerance."
+    "offset_note": "Video duration equals the tracking timeline (8452.9 s); stills confirmed offset 0 within about 1 s. Frame-level check (2026-12-13, approved by the owner 2026-12-19): on calibrated broadcast frames (pap.video.camera) the tracked players and the ball project onto the players in the image when the tracking is read 0.6 s earlier than the file time (manual ball and feet matches on the 1E frame: -0.62 s; sync check from the players: -0.66 s on the 1E frame, -0.36 to -0.62 s on the 2H frame). Hence offset -0.6 s (file_s = video_s + 0.6); the event stills above stay consistent with it within their 1 s tolerance. Re-checked with the ball (2026-12-22, D-015): the offset drifts along the video (+0.08 s at 249 s, -0.17 s at 2,475 s, -0.60 s at 6,766 s, -0.63 s at 7,052 s); with the -0.62 s at 6,802 s a straight line fits within 0.01 s: offset = +0.099 - 1.042e-4 x file_s, i.e. file_s = (video_s - 0.099) / (1 - 1.042e-4); -0.40 s at the 2H frame (inside the -0.36 to -0.62 s measured there), -0.78 s at the end. The constant -0.6 s held only late in the match; the kick-off stills stay consistent."
   },
   "orientation": {
     "source": "directions.json; confirmed by the tracking kick-off positions and by the kick-off stills",

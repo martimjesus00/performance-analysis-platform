@@ -1,0 +1,190 @@
+{
+  "schema_version": 1,
+  "match_id": 5828002,
+  "events": {
+    "source": "wyscout_files",
+    "api_version": "v3",
+    "path": "data/raw/5828002/v3",
+    "files": {
+      "advancedstats.json": {
+        "size_bytes": 8917,
+        "sha256": "df9d2f8ab92641ceb14f3bc889287cc3d924a83974c2deee439742b05148dd70"
+      },
+      "advancedstats_players.json": {
+        "size_bytes": 415005,
+        "sha256": "1c632ffa154b6ebdebd69e3ea640de8f4380b83c0dcba4c834b0f269533aa482"
+      },
+      "directions.json": {
+        "size_bytes": 308,
+        "sha256": "88fcafe8cb23b6d1f86da62df420c03f36e6f1c00c5720a471784f8979a12fd2"
+      },
+      "events.json": {
+        "size_bytes": 2770322,
+        "sha256": "9051644c52d1d4f589afaf008e27f23102c5b2f707357ee5c8e5f4f0476b2702"
+      },
+      "formations.json": {
+        "size_bytes": 8884,
+        "sha256": "9cebc58b8f393d2bcc53b10a4dfb8b58953c9eedc2990216db122dfa19d395b5"
+      },
+      "fulltracking.json": {
+        "size_bytes": 1486,
+        "sha256": "798b228130f9397ba0aef42785190c7780a6e1423c97aef59510859a2c57179c"
+      },
+      "match.json": {
+        "size_bytes": 14620,
+        "sha256": "5377a00aa7dbc53071e1178e5fbed6a54c6f2507fad0d7b2f371f198c3b723c9"
+      },
+      "physicaldata.json": {
+        "size_bytes": 379767,
+        "sha256": "3c71e134c2de3eed1519d5334185452822f941d6952d5a2e5b2253a2cec19a38"
+      }
+    },
+    "archive": {
+      "path": "data/raw/5828002/source/5828002-20261221T103402Z-1-001.zip",
+      "size_bytes": 341341,
+      "sha256": "f65b5b5d89b7e208bf308ee9f2dbcd9b7b449a09b29c4408481be4142c66836e"
+    }
+  },
+  "tracking": {
+    "source": "hudl_broadcast_tracking",
+    "path": "data/raw/5828002/5828002_fulltracking.parquet",
+    "size_bytes": 117917500,
+    "sha256": "00e4f811f3295f736a44b6f1ebf2aef03271971863a30512d7167faa882440b8",
+    "fps": 25.0,
+    "clock": "videoTimeMs / 1000 == events videoTimestamp == video_s"
+  },
+  "video": {
+    "source": "match video",
+    "path": "data/video/5828002/5828002_broadcast.mp4",
+    "original_name": "2026-07-15 England - Argentina 1 - 2 - .mp4",
+    "size_bytes": 1930559769,
+    "block_sha256": "d5846871cf20b037c8a3dd6755b2936623c72541cc8eb1b2b8127e930a4e7b7f",
+    "block_mb": 128,
+    "fps": 60,
+    "resolution": "1920x1080",
+    "codec": "h264 + aac",
+    "duration_s": 6301.687,
+    "offset_s": 0.105,
+    "offset_rate": -0.0001085,
+    "offset_status": "verified_frame",
+    "offset_tolerance_s": 0.1,
+    "offset_evidence": [
+      {
+        "event": "Ball in flight, first-half kick-off pass, 1H 00:01",
+        "file_s": 2.05,
+        "offset_s": 0.1,
+        "still": "data/processed/video_checks/5828002/ball_2.05.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits on the +0.1 s mark"
+      },
+      {
+        "event": "Ball in flight (ground pass), 1H 05:34",
+        "file_s": 335.76,
+        "offset_s": 0.04,
+        "still": "data/processed/video_checks/5828002/ball_335.76.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits between the 0.0 and +0.1 s marks, nearer 0.0"
+      },
+      {
+        "event": "Ball in flight (ground pass), 1H 13:26",
+        "file_s": 807.35,
+        "offset_s": 0.0,
+        "still": "data/processed/video_checks/5828002/ball_807.35.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits on the 0.0 s mark"
+      },
+      {
+        "event": "Ball in flight (ground pass), 1H 19:55",
+        "file_s": 1196.8,
+        "offset_s": 0.06,
+        "still": "data/processed/video_checks/5828002/ball_1196.80.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits between the 0.0 and +0.1 s marks, past halfway"
+      },
+      {
+        "event": "Ball in flight (ground pass), 1H 22:01",
+        "file_s": 1322.88,
+        "offset_s": -0.05,
+        "still": "data/processed/video_checks/5828002/ball_1322.88.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits halfway between the 0.0 and -0.1 s marks"
+      },
+      {
+        "event": "Ball in flight (ground pass), 1H 37:46",
+        "file_s": 2267.64,
+        "offset_s": -0.14,
+        "still": "data/processed/video_checks/5828002/ball_2267.64.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits between the -0.2 and -0.1 s marks, nearer -0.1"
+      },
+      {
+        "event": "Ball in flight, second touch after the second-half kick-off, 2H 45:00",
+        "file_s": 2899.86,
+        "offset_s": -0.23,
+        "still": "data/processed/video_checks/5828002/ball_2899.86.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits between the -0.3 and -0.2 s marks, nearer -0.2"
+      },
+      {
+        "event": "Ball just struck, about 1 s before England's goal, 2H 54:23",
+        "file_s": 3462.54,
+        "offset_s": -0.26,
+        "still": "data/processed/video_checks/5828002/ball_3462.54.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits between the -0.3 and -0.2 s marks"
+      },
+      {
+        "event": "Ball at the passer's feet (pass starting), 2H 68:06",
+        "file_s": 4286.12,
+        "offset_s": -0.38,
+        "still": "data/processed/video_checks/5828002/ball_4286.12.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits on the -0.4 s mark"
+      },
+      {
+        "event": "Ball in flight (ground pass), 2H 74:33",
+        "file_s": 4672.48,
+        "offset_s": -0.4,
+        "still": "data/processed/video_checks/5828002/ball_4672.48.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits on the -0.4 s mark"
+      },
+      {
+        "event": "Ball at the passer's feet (pass starting), 2H 78:44",
+        "file_s": 4923.56,
+        "offset_s": -0.45,
+        "still": "data/processed/video_checks/5828002/ball_4923.56.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits between the -0.5 and -0.4 s marks"
+      },
+      {
+        "event": "Ball at the shooter's feet, Argentina's first goal, 2H 84:44",
+        "file_s": 5283.7,
+        "offset_s": -0.4,
+        "still": "data/processed/video_checks/5828002/ball_5283.70.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits on the -0.4 s mark"
+      },
+      {
+        "event": "Ball in flight (ground pass), 2H 90:30",
+        "file_s": 5629.88,
+        "offset_s": -0.55,
+        "still": "data/processed/video_checks/5828002/ball_5629.88.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits halfway between the -0.6 and -0.5 s marks"
+      },
+      {
+        "event": "Ball at the passer's feet (pass starting), 2H 98:19",
+        "file_s": 6099.2,
+        "offset_s": -0.55,
+        "still": "data/processed/video_checks/5828002/ball_6099.20.jpg",
+        "visible": "tracked ball path projected on the calibrated frame, a mark every 0.1 s: the ball sits at the -0.6 to -0.5 s marks"
+      }
+    ],
+    "offset_note": "Frame-level check (2026-12-22, D-015): on broadcast frames calibrated automatically (PnLCalib, then the line refinement and the quality gate of pap.video.camera), the tracked ball path around the frame was projected with a mark every 0.1 s and the ball in the image read against the marks. The offset is not constant: it falls from +0.10 s at the first-half kick-off to -0.55 s late in the second half. A straight line fits the 14 readings within 0.03 s rms (0.08 s at most): offset = +0.105 - 1.085e-4 x file_s, i.e. file_s = (video_s - 0.105) / (1 - 1.085e-4); -0.58 s at the end of the video. Stills of both kick-offs and the three goals agree with it. The final drifts at the same rate."
+  },
+  "orientation": {
+    "source": "directions.json (confirm with tracking: /ingest-match)",
+    "l2r_team_by_period": {
+      "1H": 2413,
+      "2H": 12274
+    }
+  },
+  "periods": {
+    "1H": [
+      0.04,
+      2899.0
+    ],
+    "2H": [
+      2899.0,
+      6301.04
+    ]
+  }
+}

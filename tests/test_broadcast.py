@@ -1,11 +1,13 @@
 """pap/video/broadcast.py: formation lines on the broadcast frame and the video-tracking sync check."""
 
 import numpy as np
+import pandas as pd
 import pytest
 from conftest import ARGENTINA, SPAIN, requires_tracking
 from PIL import Image, ImageDraw
 
 from pap.analysis import formations as F
+from pap.model.match import MatchData
 from pap.video import broadcast, camera
 
 WIDTH, HEIGHT = 1280, 720
@@ -41,7 +43,7 @@ def spain_instant(final):
 @requires_tracking
 def test_the_sync_check_finds_the_offset(final, spain_instant):
     t, _ = spain_instant
-    true = final.video_offset_s + 0.48  # away from the match's offset, inside the search window
+    true = final.offset_at(t) + 0.48  # away from the match's offset there, inside the search window
     found = broadcast.estimate_offset(final, _calibration(), _frame_with_players(final, t), t - true)
     assert found["best_offset_s"] == pytest.approx(true, abs=0.081)
     assert found["best_score"] > found["current_score"] and found["players"] >= 15
@@ -72,7 +74,14 @@ def test_an_instant_outside_the_offensive_phase_is_refused(final, tmp_path):
         broadcast.draw(final, SPAIN, float(far[0]), image, _calibration(), tmp_path / "x.png", offset_s=0.0)
 
 
-def test_tracking_time_follows_the_offset():
-    md = type("M", (), {"video_offset_s": 0.25})()
+def test_tracking_time_follows_the_offset_and_its_drift():
+    md = MatchData(1, "", "", "", {}, pd.DataFrame(), pd.DataFrame(), video_offset_s=0.25)
     assert broadcast.tracking_time(md, 100.0) == pytest.approx(100.25)
-    assert broadcast.tracking_time(md, 100.0, offset_s=-0.6) == pytest.approx(99.4)
+    assert broadcast.tracking_time(md, 100.0, offset_s=-0.6) == pytest.approx(99.4)  # a fixed offset
+    md.video_offset_rate = -1e-4  # the offset loses 0.1 s every 1000 s of video
+    assert broadcast.tracking_time(md, 1000.0) == pytest.approx(1000.15)
+    assert broadcast.tracking_time(md, 1000.0, offset_s=-0.6) == pytest.approx(999.4)
+    assert md.file_time(md.tracking_time(4321.5)) == pytest.approx(4321.5)
+    assert md.offset_at(md.tracking_time(5000.0)) == pytest.approx(0.25 - 0.5)
+    times = md.file_time(np.array([0.25, 1000.15]))
+    assert isinstance(times, np.ndarray) and times == pytest.approx([0.0, 1000.0])

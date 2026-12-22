@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19",
+  "updated": "2026-12-22",
   "phase": "Phase 1 - offensive phase",
   "stage": "Stage 5 (Phase 1) in progress: 1.1 set pieces, 1.2 formations and 1.3 tactical view done and reviewed; 1.4 broadcast lines in progress; clip review tool implemented",
   "current_task": "Independent review of the broadcast lines and the clip review tool; owner labels clips to tune the formation detection",
@@ -38,7 +38,7 @@
     },
     "manifest": {
       "status": "implemented",
-      "evidence": "data/manifests/5828004.json; offset -0.6 s verified at frame level (calibrated frames), earlier 5 stills",
+      "evidence": "data/manifests/5828004.json and 5828002.json; offsets with their drift verified at frame level with the ball on calibrated frames (D-015), earlier stills",
       "phase": 1
     },
     "sportscode_xml": {
@@ -101,7 +101,8 @@
   },
   "data": {
     "reference_match": 5828004,
-    "manifest": "data/manifests/5828004.json"
+    "manifest": "data/manifests/5828004.json",
+    "clip_review_matches": [5828004, 5828002]
   },
   "python_verified": [
     "3.9 (Linux)",
@@ -122,6 +123,7 @@
     "D-004": "2026-12-13: new public history; old history archived locally",
     "D-012": "formations frame by frame: EFPI templates (all mplsoccer + in-possession), exact positions, stability rule, tactical view",
     "D-013": "formation lines on the broadcast frame: semi-automatic calibration (landmarks + line refinement, quality gate); PnLCalib tested (2 of 4 frames); video offset -0.6 s (owner approved)",
-    "D-014": "clip review tool: one clip per moment and possession, suggested system, analyst's labels (offensive phase first)"
+    "D-014": "clip review tool: one clip per moment and possession, suggested system, analyst's labels (offensive phase first)",
+    "D-015": "video offset drifts along the video: manifest offset_rate; both matches measured with the ball on calibrated frames"
   }
 }
