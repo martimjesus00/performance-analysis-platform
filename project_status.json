@@ -41,6 +41,12 @@
       "evidence": "data/manifests/5828004.json and 5828002.json; offsets with their drift verified at frame level with the ball on calibrated frames (D-015), earlier stills",
       "phase": 1
     },
+    "parts": {
+      "status": "implemented",
+      "command": ".venv/bin/python -m pap.cli parts <id>",
+      "evidence": "tests/test_parts.py",
+      "phase": 1
+    },
     "sportscode_xml": {
       "status": "implemented",
       "command": ".venv/bin/python -m pap.cli clips <id> --team <t> --type <type>",
@@ -125,6 +131,7 @@
     "D-013": "formation lines on the broadcast frame: semi-automatic calibration (landmarks + line refinement, quality gate); PnLCalib tested (2 of 4 frames); video offset -0.6 s (owner approved)",
     "D-014": "clip review tool: one clip per moment and possession, suggested system, analyst's labels (offensive phase first)",
     "D-015": "video offset drifts along the video: manifest offset_rate; both matches measured with the ball on calibrated frames",
-    "D-016": "transition = first 10 s of every possession won in open play (owner's rule); reference values updated"
+    "D-016": "transition = first 10 s of every possession won in open play (owner's rule); reference values updated",
+    "D-017": "the match cut into the moments of the game (parts): timeline + page, events alone or with tracking; private manifests for club matches"
   }
 }

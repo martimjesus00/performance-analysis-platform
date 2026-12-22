@@ -164,6 +164,7 @@ EXEMPT_LITERALS = {
     ("formations.py", 5): "players in a line of an in-possession template",
     ("formations.py", 6): "players in a line of an in-possession template",
     ("availability.py", 60.0): "seconds per minute",
+    ("parts.py", 60.0): "seconds per minute (summary in minutes)",
     ("clickhouse.py", 100): "default row cap of the match-listing helper",
     ("clickhouse.py", 30): "rows printed by the --find CLI",
     ("clickhouse.py", 3600): "seconds per hour (time strings)",

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Match parts</title>
+<style>
+  :root { --ink:#1d2433; --mute:#667085; --line:#e4e7ec; --bg:#f6f7f9; --ok:#1f8a4c; --fix:#b54708; --unc:#6941c6; --acc:#1849a9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  header { position: sticky; top: 0; z-index: 2; background: #fff; border-bottom: 1px solid var(--line); padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+  h1 { font-size: 16px; margin: 0; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+  select, button { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: #fff; color: var(--ink); }
+  button { cursor: pointer; }
+  button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  .summary { color: var(--mute); margin-left: auto; }
+  main { padding: 16px 20px 40px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .meta { padding: 8px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .team { font-weight: 600; }
+  .chip { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #eef4ff; color: var(--acc); }
+  .when { color: var(--mute); margin-left: auto; font-variant-numeric: tabular-nums; }
+  .player { position: relative; background: #000; }
+  video { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; }
+  .big { position: absolute; inset: 0 0 38px 0; margin: auto; width: 140px; height: 44px; border: 0; border-radius: 22px;
+         background: rgba(255,255,255,.92); font-weight: 600; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #111; color: #ddd; }
+  .bar button { background: transparent; border: 0; color: #fff; padding: 2px 6px; font-size: 14px; }
+  .track { flex: 1; height: 6px; background: #444; border-radius: 3px; cursor: pointer; position: relative; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #4f8cff; border-radius: 3px; }
+  .clock { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 78px; text-align: right; }
+  .novideo { aspect-ratio: 16 / 9; display: grid; place-items: center; color: var(--mute); background: #eef0f3; }
+  .suggest { padding: 10px 12px 4px; }
+  .suggest b { font-size: 18px; }
+  .why { color: var(--mute); font-size: 12px; }
+  .act { padding: 8px 12px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .act select { flex: 1; min-width: 160px; }
+  .status { font-size: 12px; font-weight: 600; }
+  .status.confirmed { color: var(--ok); } .status.corrected { color: var(--fix); } .status.unclear { color: var(--unc); }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 20px; }
+  .empty { color: var(--mute); text-align: center; padding: 60px 0; }
+  .chip.third { background: #f2f4f7; color: var(--ink); }
+  .totals { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 8px 16px; padding: 12px 20px 0; color: var(--mute); font-size: 13px; }
+  .totals b { color: var(--ink); }
+  .from { padding: 8px 12px 12px; color: var(--mute); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Match parts</h1>
+  <div class="filters">
+    <select id="team"><option value="">Both teams</option></select>
+    <select id="moment"><option value="">All moments</option></select>
+    <select id="third"><option value="">Every third</option></select>
+    <select id="period"><option value="">Every period</option></select>
+  </div>
+  <div class="summary" id="summary"></div>
+</header>
+<div class="totals" id="totals"></div>
+<main>
+  <div class="grid" id="grid"></div>
+  <div class="pager"><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></div>
+</main>
+<script>
+const PAGE_SIZE = 12;
+let data = null, list = [], page = 0;
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+let playing = null;  // only one clip plays at a time
+function player(clip) {
+  if (!data.video) return el("div", { class: "novideo" }, "No video file for this match");
+  // The clip is a window of the match video: its own controls show only that window.
+  const start = Math.max(0, clip.start_file_s - data.pre_s), end = clip.end_file_s + data.post_s, len = end - start;
+  const wrap = el("div", { class: "player" });
+  const v = el("video", { preload: "none", playsinline: "" });
+  v.muted = true;  // browsers let muted video start without waiting for a click
+  const big = el("button", { class: "big" }, "\u25B6 Play clip");
+  const bar = el("div", { class: "bar" });
+  const pp = el("button", { title: "Play / pause" }, "\u25B6");
+  const track = el("div", { class: "track" }), fill = el("div", { class: "fill" });
+  const clock = el("span", { class: "clock" }, `0.0 / ${len.toFixed(1)} s`);
+  const again = el("button", { title: "From the start" }, "\u21BA");
+  const sound = el("button", { title: "Sound" }, "\uD83D\uDD07");
+  track.append(fill);
+  bar.append(pp, track, clock, again, sound);
+  wrap.append(v, big, bar);
+  let loaded = false;
+  const at = () => Math.min(Math.max(v.currentTime - start, 0), len);
+  const show = () => { fill.style.width = (100 * at() / len) + "%"; clock.textContent = `${at().toFixed(1)} / ${len.toFixed(1)} s`; };
+  function go(t) {  // play from clip time t
+    if (playing && playing !== v) playing.pause();
+    playing = v; big.style.display = "none";
+    if (!loaded) {
+      loaded = true;
+      v.src = "/video";
+      v.addEventListener("loadedmetadata", () => { v.currentTime = start + t; }, { once: true });
+      v.addEventListener("seeked", () => v.play().catch(() => {}), { once: true });
+      v.load();
+    } else {
+      v.currentTime = start + t;
+      v.play().catch(() => {});
+    }
+  }
+  big.onclick = () => go(0);
+  again.onclick = () => go(0);
+  pp.onclick = () => { if (!loaded) return go(0); if (v.paused) { if (at() >= len - 0.05) go(0); else go(at()); } else v.pause(); };
+  track.onclick = (e) => { const r = track.getBoundingClientRect(); go(len * (e.clientX - r.left) / r.width); };
+  sound.onclick = () => { v.muted = !v.muted; sound.textContent = v.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A"; };
+  v.addEventListener("timeupdate", () => { if (v.currentTime >= end) { v.pause(); v.currentTime = end; } show(); });
+  v.addEventListener("play", () => { pp.textContent = "\u275A\u275A"; });
+  v.addEventListener("pause", () => { pp.textContent = "\u25B6"; });
+  return wrap;
+}
+
+function visible() {
+  const f = id => document.getElementById(id).value;
+  return data.clips.filter(c => (!f("team") || String(c.team_id) === f("team")) && (!f("moment") || c.name === f("moment")) &&
+    (!f("third") || c.third_name === f("third")) && (!f("period") || c.period === f("period")));
+}
+function card(part) {
+  const c = el("div", { class: "card" });
+  const meta = el("div", { class: "meta" });
+  meta.append(el("span", { class: "team" }, part.team), el("span", { class: "chip" }, part.name));
+  if (part.third_name) meta.append(el("span", { class: "chip third" }, part.third_name));
+  meta.append(el("span", { class: "when" }, `${part.period} ${part.clock} · ${part.seconds.toFixed(1)} s`));
+  c.append(meta, player(part));
+  if (part.started_from) c.append(el("div", { class: "from" }, `Possession started from: ${part.started_from.replace(/_/g, " ")}`));
+  return c;
+}
+function applyFilters() { list = visible(); page = 0; render(); }
+function render() {
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  page = Math.min(page, pages - 1);
+  const grid = document.getElementById("grid");
+  grid.replaceChildren();
+  const slice = list.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  if (!slice.length) grid.append(el("div", { class: "empty" }, "No parts here."));
+  slice.forEach(c => grid.append(card(c)));
+  const secs = list.reduce((a, c) => a + c.seconds, 0);
+  document.getElementById("page").textContent = `Page ${page + 1} of ${pages} · ${list.length} parts`;
+  document.getElementById("summary").textContent = `${list.length} parts · ${(secs / 60).toFixed(1)} min of play`;
+  document.getElementById("prev").disabled = page === 0;
+  document.getElementById("next").disabled = page >= pages - 1;
+  window.scrollTo(0, 0);
+}
+function options(id, values) {
+  for (const v of values) document.getElementById(id).append(el("option", { value: v }, v));
+}
+async function init() {
+  data = await (await fetch("/api/clips")).json();
+  document.getElementById("title").textContent = `Match parts · ${data.title}`;
+  for (const [id, name] of new Map(data.clips.map(c => [c.team_id, c.team])).entries())
+    document.getElementById("team").append(el("option", { value: String(id) }, name));
+  options("moment", [...new Set(data.clips.map(c => c.name))]);
+  options("third", [...new Set(data.clips.map(c => c.third_name).filter(Boolean))]);
+  options("period", [...new Set(data.clips.map(c => c.period))]);
+  const totals = document.getElementById("totals");
+  for (const [team, moments] of Object.entries(data.summary)) {
+    const line = Object.entries(moments).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(" · ");
+    const row = el("div");
+    row.append(el("b", {}, team), ` · minutes: ${line}`);
+    totals.append(row);
+  }
+  ["team", "moment", "third", "period"].forEach(id => document.getElementById(id).onchange = applyFilters);
+  document.getElementById("prev").onclick = () => { page--; render(); };
+  document.getElementById("next").onclick = () => { page++; render(); };
+  applyFilters();
+}
+init();
+</script>
+</body>
+</html>

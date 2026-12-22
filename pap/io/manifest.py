@@ -20,6 +20,8 @@ from typing import Dict, Iterator, List, Optional
 from pap import config
 
 MANIFEST_DIR = config.DATA_DIR / "manifests"
+# Matches that must not be published (club data) keep their manifest here; private/ is git-ignored.
+PRIVATE_MANIFEST_DIR = config.ROOT / "private" / "manifests"
 SCHEMA_VERSION = 1
 REQUIRED_KEYS = ("schema_version", "match_id", "events", "tracking", "video", "orientation", "periods")
 OFFSET_STATUSES = ("unverified", "verified_visual", "verified_frame")
@@ -30,8 +32,13 @@ class ManifestError(ValueError):
     """The manifest is missing, malformed or inconsistent."""
 
 
-def manifest_path(match_id: int) -> Path:
-    return MANIFEST_DIR / f"{int(match_id)}.json"
+def manifest_path(match_id: int, private: bool = False) -> Path:
+    """Where the manifest of `match_id` is (or would be written): the public folder, or the private
+    one when asked or when the match already has a private manifest."""
+    name = f"{int(match_id)}.json"
+    if private or (PRIVATE_MANIFEST_DIR / name).exists() and not (MANIFEST_DIR / name).exists():
+        return PRIVATE_MANIFEST_DIR / name
+    return MANIFEST_DIR / name
 
 
 def resolve(path: str) -> Path:

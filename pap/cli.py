@@ -223,6 +223,40 @@ def cmd_broadcast(args) -> int:
     return 0
 
 
+def cmd_parts(args) -> int:
+    """The match cut into the moments of the game, as a Sportscode timeline and a page to browse."""
+    from pap.analysis import parts as P
+    from pap.io.load import load_match
+    from pap.io.manifest import find_manifest
+    from pap.video.sportscode import write_xml
+
+    md = load_match(args.match_id, tracking=True)
+    p = P.parts(md)
+    if args.team:
+        team_id = md.team_id_by_name(args.team) if not str(args.team).isdigit() else int(args.team)
+        p = p[p["team_id"] == team_id]
+    video = (find_manifest(md.match_id) or {}).get("video") or {}
+    out = Path(args.xml) if args.xml else config.OUTPUT_DIR / f"{md.match_id}_parts.xml"
+    write_xml(P.instances(p, video.get("duration_s")), out)
+    _dump(
+        {
+            "match_id": md.match_id,
+            "parts": len(p),
+            "minutes": P.summary(p),
+            "set_piece_rules": str(md.set_piece_rules),
+            "ball_from": "tracking" if md.tracking is not None else "events",
+            "xml": str(out),
+            "offset_status": video.get("offset_status", "no video in the manifest"),
+        }
+    )
+    if args.no_page:
+        return 0
+    from pap.review.server import serve_parts
+
+    serve_parts(md, port=args.port, open_browser=not args.no_browser, video=args.video)
+    return 0
+
+
 def cmd_review(args) -> int:
     """Review page of the clips by phase and moment, with the suggested system of each."""
     from pap.io.load import load_match
@@ -348,6 +382,15 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--out", help="output PNG path (default outputs/<match>_<team>_tactical_<at>.png)")
     t.set_defaults(func=cmd_tactical)
 
+    q = sub.add_parser("parts", help="the match cut into the moments of the game: Sportscode timeline and a page")
+    q.add_argument("match_id", type=int)
+    q.add_argument("--team", help="only this team's rows (name or id)")
+    q.add_argument("--xml", help="output XML path (default outputs/<match>_parts.xml)")
+    q.add_argument("--no-page", action="store_true", help="write the timeline only, do not open the page")
+    q.add_argument("--video", help="the match video, if it is not in data/video/<match>/")
+    q.add_argument("--port", type=int, default=8765)
+    q.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    q.set_defaults(func=cmd_parts)
     r = sub.add_parser("review", help="review page: clips by moment with the suggested system, to confirm or correct")
     r.add_argument("match_id", type=int)
     r.add_argument("--port", type=int, default=8765)

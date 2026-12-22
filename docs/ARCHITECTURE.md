@@ -13,9 +13,9 @@ data/manifests/<id>.json ──► pap/io (sources → common model) ──► p
 | Layer | Modules | Rules |
 |---|---|---|
 | Configuration | `pap/config.py`, `config/settings.json`, `.env` | `settings.json` is the only source of thresholds; it is validated against a schema at import (unknown, missing or mistyped keys are errors). `.env` holds the ClickHouse credentials, database and table names (never versioned). |
-| Sources (`pap/io`) | `manifest.py`, `load.py`, `wyscout_files.py`, `clickhouse.py`, `tracking.py` | Every source maps onto the common schema (`EVENT_COLUMNS`, `TrackingData`). `load.load_match()` is the single entry point; file paths and the video offset come from the manifest. |
+| Sources (`pap/io`) | `manifest.py`, `load.py`, `wyscout_files.py`, `clickhouse.py`, `tracking.py` | Every source maps onto the common schema (`EVENT_COLUMNS`, `TrackingData`). `load.load_match()` is the single entry point; file paths and the video offset come from the manifest (`data/manifests`, or `private/manifests` for club matches that must not be published). |
 | Model (`pap/model`) | `match.py`, `availability.py`, `possessions.py`, `phases.py` | Source-independent facts: who is on the pitch, possessions on the video clock, one possession-level phase table used by both events and frames, moments, channels, lanes. |
-| Analysis (`pap/analysis`) | `common.py`, `visibility.py`, `structure.py` (prototype) | One module per analytical concept; pure functions on the model; every result carries sample size, confidence and visibility basis. |
+| Analysis (`pap/analysis`) | `common.py`, `visibility.py`, `formations.py`, `clips.py`, `parts.py` (the match cut into the moments of the game), `structure.py` (prototype) | One module per analytical concept; pure functions on the model; every result carries sample size, confidence and visibility basis. |
 | Products | `pap/video/sportscode.py`, `pap/report/` (to come), `pap/cli.py` | Outputs only go to `outputs/` or `data/processed/`. The CLI prints compact JSON for skills and agents. |
 
 ## Conventions

@@ -27,7 +27,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from pap import config  # noqa: E402
-from pap.io.manifest import SCHEMA_VERSION, block_digest, manifest_path, sha256_file, validate_manifest  # noqa: E402
+from pap.io.manifest import (  # noqa: E402
+    MANIFEST_DIR,
+    PRIVATE_MANIFEST_DIR,
+    SCHEMA_VERSION,
+    block_digest,
+    manifest_path,
+    sha256_file,
+    validate_manifest,
+)
 from pap.io.wyscout_files import find_data_dir  # noqa: E402
 
 PERIOD_KEYS = {"E1": "1E", "E2": "2E"}
@@ -94,12 +102,16 @@ def main() -> int:
     ap.add_argument("--events", required=True, type=Path, help="Wyscout folder or zip (holds events.json)")
     ap.add_argument("--tracking", type=Path)
     ap.add_argument("--video", type=Path)
+    ap.add_argument(
+        "--private", action="store_true", help="club match: write the manifest to private/manifests (never published)"
+    )
     args = ap.parse_args()
 
     mid = args.match_id
-    mpath = manifest_path(mid)
-    if mpath.exists():
-        raise SystemExit(f"manifest already exists: {_rel(mpath)} (edit it deliberately instead)")
+    mpath = manifest_path(mid, private=args.private)
+    for existing in (MANIFEST_DIR / f"{mid}.json", PRIVATE_MANIFEST_DIR / f"{mid}.json"):
+        if existing.exists():
+            raise SystemExit(f"manifest already exists: {_rel(existing)} (edit it deliberately instead)")
     raw = config.RAW_DIR / str(mid)
 
     with tempfile.TemporaryDirectory() as tmp:

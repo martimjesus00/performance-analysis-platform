@@ -22,6 +22,7 @@ Author: Martim Jesus, football data analyst.
 | Phase 1.4 Lines drawn on the broadcast image: semi-automatic calibration from picked landmarks | done, review pending |
 | Phase 1.4 Automatic calibration of every frame (PnLCalib, tested) | awaiting the owner's choice of where it runs |
 | Clip review tool: clips by moment with the suggested system, corrected by the analyst | done, review pending |
+| The match cut into the moments of the game (organised attack and defence, transitions, set pieces), with or without tracking | done |
 | Phase 1, offensive phase: build-up, progression and finishing analyses, report | next |
 
 Live status: `project_status.json`. Decisions and their approval: `docs/DECISIONS.md`.
@@ -67,6 +68,7 @@ Commands that read a match need its licensed files in place (see the manifest).
 | Data integrity summary of a match | `.venv/bin/python -m pap.cli audit 5828004` |
 | Files and checksums of a match | `.venv/bin/python -m pap.cli manifest-check 5828004 --hash` |
 | Sportscode XML timeline of events | `.venv/bin/python -m pap.cli clips 5828004 --team Spain --type shot` |
+| The match cut into the moments of the game: Sportscode timeline and a page to browse | `.venv/bin/python -m pap.cli parts 5828004` |
 | Check the Claude Code setup | `.venv/bin/python scripts/check_claude_config.py` |
 
 ## Built to work with Claude Code

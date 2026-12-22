@@ -130,6 +130,12 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "pre_s": (NUM, "the review page plays this much before a clip (s)"),
         "post_s": (NUM, "the review page plays this much after a clip (s)"),
     },
+    "parts": {
+        "grid_hz": (NUM, "the match is read this many times per second to cut it into parts"),
+        "min_seconds": (NUM, "shorter parts are dropped (s)"),
+        "min_third_s": (NUM, "inside a part, a third shorter than this joins the longer neighbouring one (s)"),
+        "bridge_gap_s": (NUM, "a part continues over a gap without a possession this long (s)"),
+    },
     "visibility": {
         "observed_min_coverage": (NUM, "coverage from which a player's position basis is 'observed'"),
         "mixed_min_coverage": (NUM, "coverage from which the basis is 'mixed' (else 'estimated')"),

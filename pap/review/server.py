@@ -22,6 +22,7 @@ from pap.analysis import formations as F
 from pap.review import labels as L
 
 PAGE = Path(__file__).with_name("page.html")
+PARTS_PAGE = Path(__file__).with_name("parts.html")
 DEFAULT_PORT = 8765
 MAX_BODY = 10_000
 CHUNK = 1 << 20
@@ -38,6 +39,8 @@ def systems(n_players: int) -> List[Dict]:
 
 class ReviewApp:
     """Clips, systems and labels of one match, independent of the web layer."""
+
+    page = PAGE
 
     def __init__(self, clips: pd.DataFrame, labels_file: Path, video: Optional[Path], title: str, rules: str = ""):
         self.clips = clips.set_index("clip_id", drop=False)
@@ -87,7 +90,37 @@ class ReviewApp:
         return {"ok": True, "status": row["status"], "summary": summary}
 
 
-def _handler(app: ReviewApp):
+class PartsApp:
+    """The match cut into the moments of the game (pap.analysis.parts), to browse with the video."""
+
+    page = PARTS_PAGE
+
+    def __init__(self, parts: pd.DataFrame, video: Optional[Path], title: str, rules: str = ""):
+        self.parts = parts.reset_index(drop=True)
+        self.video = Path(video) if video else None
+        self.title = title
+        self.rules = rules
+
+    def payload(self) -> Dict:
+        from pap.analysis.parts import summary
+
+        p = self.parts.copy()
+        p.insert(0, "clip_id", [f"part-{i}" for i in range(len(p))])
+        return {
+            "title": self.title,
+            "rules": self.rules,
+            "video": self.video is not None and self.video.exists(),
+            "pre_s": 0.0,
+            "post_s": 0.0,
+            "clips": json.loads(p.to_json(orient="records")),
+            "summary": summary(self.parts),
+        }
+
+    def label(self, clip_id: str, label: str) -> Dict:
+        raise ValueError("parts have no labels")
+
+
+def _handler(app):
     class Handler(BaseHTTPRequestHandler):
         server_version = "pap-review"
         protocol_version = "HTTP/1.1"  # keep-alive and byte ranges as browsers expect for video
@@ -125,7 +158,7 @@ def _handler(app: ReviewApp):
                 return
             path = self.path.split("?", 1)[0]
             if path == "/":
-                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8", head)
+                self._send(200, app.page.read_bytes(), "text/html; charset=utf-8", head)
             elif path == "/api/clips":
                 self._send(200, json.dumps(app.payload()).encode("utf-8"), "application/json", head)
             elif path == "/video":
@@ -248,6 +281,27 @@ def serve(
     print(f"{len(clips)} clips · labels in {app.labels_file} · open {url} · stop with Ctrl+C")
     if not app.payload()["video"]:
         print("No video file for this match: the clips are listed without playback.")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+def serve_parts(md, port: int = DEFAULT_PORT, open_browser: bool = True, video: Optional[Path] = None) -> None:
+    """Cut `md` into the moments of the game and serve the page to browse them until Ctrl+C."""
+    from pap.analysis.parts import parts
+
+    video = Path(video) if video else (Path(md.video_path) if md.video_path else None)
+    app = PartsApp(parts(md), video, md.label, rules=str(md.set_piece_rules))
+    server = make_server(app, port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"{len(app.parts)} parts · open {url} · stop with Ctrl+C")
+    if not app.payload()["video"]:
+        print("No video file for this match: the parts are listed without playback.")
     if open_browser:
         webbrowser.open(url)
     try:
