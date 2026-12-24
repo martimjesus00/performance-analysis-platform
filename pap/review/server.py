@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -457,11 +458,24 @@ def _handler(app):
     return Handler
 
 
+DROPPED = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+
+class LocalServer(ThreadingHTTPServer):
+    """Threaded server on this computer. A browser that closes a connection in the middle of a request
+    (a video it seeks or pauses, a tab it closes) is normal and is not printed as an error."""
+
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], DROPPED):
+            return
+        super().handle_error(request, client_address)
+
+
 def make_server(app: ReviewApp, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
     """A server for `app` on this computer only (port 0 picks a free port)."""
-    server = ThreadingHTTPServer(("127.0.0.1", port), _handler(app))
-    server.daemon_threads = True
-    return server
+    return LocalServer(("127.0.0.1", port), _handler(app))
 
 
 def labelled_clips(md, clips: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:

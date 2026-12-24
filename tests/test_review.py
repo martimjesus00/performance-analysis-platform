@@ -290,3 +290,20 @@ def test_review_sample_is_balanced_random_and_keeps_labelled_clips():
     assert s["clip_id"].tolist() == again["clip_id"].tolist()  # the order is fixed by the seed
     assert s["clip_id"].tolist() != C.review_sample(clips, 24, seed=8, keep=["c0"])["clip_id"].tolist()
     assert len(C.review_sample(clips, 500, seed=7)) == int((clips["estimated_share"] <= 0.6).sum())  # all there is
+
+
+def test_a_browser_dropping_a_connection_is_not_reported(capsys):
+    server = S.make_server(S.ReviewApp(pd.DataFrame([_clip()]), Path("/nonexistent/labels.csv"), None, "T"), port=0)
+    try:
+        try:
+            raise ConnectionResetError(54, "Connection reset by peer")
+        except ConnectionResetError:
+            server.handle_error(None, ("127.0.0.1", 1))
+        assert capsys.readouterr().err == ""  # a video seek or a closed tab: nothing to print
+        try:
+            raise ValueError("a real problem")
+        except ValueError:
+            server.handle_error(None, ("127.0.0.1", 1))
+        assert "a real problem" in capsys.readouterr().err
+    finally:
+        server.server_close()
