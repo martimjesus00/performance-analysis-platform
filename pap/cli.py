@@ -309,6 +309,8 @@ def cmd_review(args) -> int:
         video=args.video,
         labels_file=labels_file,
         per_match=per_match,
+        blind=args.blind,
+        relabel=args.relabel,
     )
     return 0
 
@@ -402,13 +404,24 @@ def cmd_gpt_systems(args) -> int:
             tasks = [reader.task(r, ext.get(r["clip_id"], (0.0, 0.0))) for r in rows]
             seconds = sum(t.end_file_s - t.start_file_s for t in tasks)
             n_ex = int(st["examples_per_request"]) if reader.use_examples and len(labels) > 1 else 0
-            model_rows = done[done["model"] == st["model"]]
             if len(same):
                 est = G.estimate(len(tasks), seconds, st, same["cost_usd"])
-            else:
-                had = bool(model_rows["examples"].dropna().astype(str).str.len().gt(0).any())
-                extra = 0 if had else n_ex * int(st["example_frames"])
-                est = G.estimate(len(tasks), seconds, st, model_rows["cost_usd"] if len(model_rows) else None, extra)
+            else:  # from the latest earlier prompt with this model, plus what it did not have
+                history = G.load_readings(reader.path, latest=False)
+                history = history[history["model"] == st["model"]].sort_values("read_at")
+                base = history[history["prompt"] == history["prompt"].iloc[-1]] if len(history) else history
+                had = bool(base["examples"].dropna().astype(str).str.len().gt(0).any())
+                efforts = list(G.EFFORTS)
+                before = base["effort"].mode().iloc[0] if len(base) else st["reasoning_effort"]
+                more = before in efforts and efforts.index(st["reasoning_effort"]) > efforts.index(before)
+                est = G.estimate(
+                    len(tasks),
+                    seconds,
+                    st,
+                    base["cost_usd"] if len(base) else None,
+                    0 if had else n_ex * int(st["example_frames"]),
+                    float(st["max_output_tokens"]) / 4 if more else 0.0,
+                )
             print(
                 f"{len(tasks)} clips ({seconds:.0f} s of video) for {st['model']}, {st['reasoning_effort']} effort: "
                 f"about ${est['total']:.2f} (${est['per_clip']:.2f} a clip; {est['basis']})."
@@ -565,6 +578,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--per-match", type=int, help="how many clips to offer (default: clips.review_per_match)")
     r.add_argument("--all", action="store_true", help="offer every clip, in video order")
     r.add_argument("--labels", help="labels file (default data/labels/<match>_systems.csv)")
+    r.add_argument("--blind", action="store_true", help="label blind: hide the suggestions, GPT and earlier labels")
+    r.add_argument("--relabel", action="store_true", help="label again, blind, the clips you labelled before")
     r.set_defaults(func=cmd_review)
 
     g = sub.add_parser("gpt-check", help="check that the OpenAI key in .env works (a free call)")

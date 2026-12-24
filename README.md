@@ -26,7 +26,7 @@ the complete tool, where the video analysis is being added.
 | Phase 1.4 Lines drawn on the broadcast image: semi-automatic calibration from picked landmarks | done, review pending |
 | Phase 1.4 Automatic calibration of every frame (PnLCalib, tested) | awaiting the owner's choice of where it runs |
 | Clip review tool: clips by moment with the suggested system, corrected by the analyst | done, review pending |
-| GPT reading of each clip's system from the video (GPT-6.3 Astra), with the analyst's rules and labelled clips as examples, compared with his labels | done; first run 3 of 18, second version to run |
+| GPT reading of each clip's system from the video (GPT-6.3 Astra), with the analyst's rules and labelled clips as examples, compared with his labels | done; runs 3 and 4 of 18, third version after a blind relabelling |
 | The match cut into the moments of the game (organised attack and defence, transitions, set pieces), with or without tracking | done |
 | Phase 1, offensive phase: build-up, progression and finishing analyses, report | next |
 
@@ -79,6 +79,7 @@ Commands that read a match need its licensed files in place (see the manifest).
 | The match cut into the moments of the game: Sportscode timeline and a page to browse | `.venv/bin/python -m pap.cli parts 5828004` |
 | Review page of the clips, with the suggested system to confirm or correct (and GPT's reading) | `.venv/bin/python -m pap.cli review 5828004` |
 | GPT reads the labelled clips and is compared with the labels (asks before spending) | `.venv/bin/python -m pap.cli gpt-systems 5828004` |
+| Label again, blind, the clips labelled before (no suggestion, GPT or earlier label shown) | `.venv/bin/python -m pap.cli review 5828004 --relabel` |
 | Check the Claude Code setup | `.venv/bin/python scripts/check_claude_config.py` |
 
 ## Built to work with Claude Code

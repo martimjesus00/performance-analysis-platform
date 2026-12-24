@@ -51,9 +51,14 @@ class ReviewApp:
         rules: str = "",
         extensions_file: Optional[Path] = None,
         gpt=None,
+        blind: bool = False,
     ):
         self.clips = clips.set_index("clip_id", drop=False)
         self.gpt = gpt  # pap.video.gpt.Reader (or None): reads a clip's system from the video
+        # Blind labelling: the page hides the tracking suggestion, GPT's reading, earlier labels and the
+        # agreement, so that the analyst labels from the video alone; it shows the labels of this session.
+        self.blind = bool(blind)
+        self.session: Dict[str, str] = {}
         self.rules = rules
         self.labels_file = Path(labels_file)
         self.extensions_file = (
@@ -75,10 +80,31 @@ class ReviewApp:
         out["earlier"] = int((~current).sum())
         return out
 
+    def blind_summary(self) -> Dict:
+        return {"blind": True, "reviewed": len(self.session), "clips": int(len(self.clips))}
+
     def payload(self) -> Dict:
         labels = L.load_labels(self.labels_file)
         labels = labels[labels["clip_id"].isin(self.clips.index)]  # labels of clips that still exist
         clips = self.clips.copy()
+        if self.blind:
+            clips["suggested_share"] = 0.0
+            clips["alternatives"] = [[] for _ in range(len(clips))]
+            clips["estimated_share"] = 0.0
+            return {
+                "title": self.title,
+                "blind": True,
+                "video": self.video is not None and self.video.exists(),
+                "pre_s": config.get("clips", "pre_s"),
+                "post_s": config.get("clips", "post_s"),
+                "clips": json.loads(clips.to_json(orient="records")),
+                "labels": dict(self.session),
+                "systems": {str(n): s for n, s in self.systems.items()},
+                "display": {s["name"]: s["display"] for v in self.systems.values() for s in v},
+                "summary": self.blind_summary(),
+                "gpt": {"available": False, "why": "hidden while labelling blind", "readings": {}, "summary": {}},
+                **_extension_payload(self.extensions_file, self.clips.index),
+            }
         clips["alternatives"] = clips["alternatives"].map(lambda a: [[k, s] for k, s in a])
         return {
             "title": self.title,
@@ -191,6 +217,13 @@ class ReviewApp:
             raise ValueError("unknown system for this number of players")
         with self.lock:
             row = L.save_label(self.labels_file, clip, label, rules=self.rules)
+            self.session[clip_id] = label
+            if self.blind:
+                return {
+                    "ok": True,
+                    "status": "unclear" if label == L.UNCLEAR else "saved",
+                    "summary": self.blind_summary(),
+                }
             summary = self.summary()
         return {"ok": True, "status": row["status"], "summary": summary, "gpt_summary": self.gpt_summary()}
 
@@ -431,6 +464,48 @@ def make_server(app: ReviewApp, port: int = DEFAULT_PORT) -> ThreadingHTTPServer
     return server
 
 
+def labelled_clips(md, clips: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
+    """The clips the analyst labelled: their rows in `clips`, and rows rebuilt from the labels file
+    for clips cut by earlier settings (same window, team, moment and suggestion; no frame shares)."""
+    from pap.analysis.clips import CLIP_COLUMNS
+    from pap.video.gpt import lines_of, period_at
+
+    current = clips[clips["clip_id"].isin(labels["clip_id"])]
+    ev = md.events[["video_s", "minute", "second"]].dropna().sort_values("video_s")
+    rows = []
+    for r in labels[~labels["clip_id"].isin(clips["clip_id"])].to_dict("records"):
+        start, end = float(r["start_video_s"]), float(r["end_video_s"])
+        before = ev[ev["video_s"] <= start]
+        clock = f"{int(before['minute'].iloc[-1])}:{int(before['second'].iloc[-1]):02d}" if len(before) else ""
+        digits = [int(c) for c in lines_of(r.get("suggested", "")) if c.isdigit()]
+        parts = str(r["clip_id"]).split("-")
+        rows.append(
+            {
+                "clip_id": r["clip_id"],
+                "match_id": md.match_id,
+                "team_id": int(r["team_id"]),
+                "team": md.team_name(int(r["team_id"])),
+                "phase": r.get("phase", "offensive"),
+                "moment": r["moment"],
+                "possession_id": parts[3] if len(parts) > 3 else None,
+                "period": period_at(md, start),
+                "clock": clock,
+                "start_video_s": start,
+                "end_video_s": end,
+                "start_file_s": round(float(md.file_time(start)), 3),
+                "end_file_s": round(float(md.file_time(end)), 3),
+                "seconds": round(end - start, 2),
+                "frames": 0,
+                "n_players": sum(digits) or F.OUTFIELD_MAX,
+                "suggested": str(r.get("suggested", "")),
+                "suggested_share": 0.0,
+                "alternatives": [],
+                "estimated_share": 0.0,
+            }
+        )
+    return pd.concat([current, pd.DataFrame(rows, columns=CLIP_COLUMNS)], ignore_index=True)
+
+
 def serve(
     md,
     port: int = DEFAULT_PORT,
@@ -439,17 +514,27 @@ def serve(
     video: Optional[Path] = None,
     labels_file: Optional[Path] = None,
     per_match: Optional[int] = None,
+    blind: bool = False,
+    relabel: bool = False,
 ) -> None:
     """Build the clips of `md`, start the review page and keep serving until Ctrl+C. By default the
     page offers a random sample of `clips.review_per_match` clips (already labelled ones included);
-    `per_match=0` offers every clip, in video order."""
+    `per_match=0` offers every clip, in video order. `blind` hides the suggestions; `relabel` offers
+    blind exactly the clips labelled before (those cut by earlier settings included), to label them
+    again."""
+    import numpy as np
+
     from pap.analysis.clips import match_clips, review_sample
 
     clips = match_clips(md, phases)
     video = Path(video) if video else (Path(md.video_path) if md.video_path else None)
     labels_file = Path(labels_file) if labels_file else L.labels_path(md.match_id)
     n = config.get("clips", "review_per_match") if per_match is None else per_match
-    if n:
+    if relabel:
+        clips = labelled_clips(md, clips, L.load_labels(labels_file))
+        clips = clips.iloc[np.random.default_rng(md.match_id).permutation(len(clips))].reset_index(drop=True)
+        blind = True
+    elif n:
         clips = review_sample(clips, n, seed=md.match_id, keep=L.load_labels(labels_file)["clip_id"])
     from pap.video.gpt import Reader
 
@@ -461,16 +546,19 @@ def serve(
         rules=str(md.set_piece_rules),
         extensions_file=L.extensions_path(md.match_id),
         gpt=Reader(md, video, labels_file=labels_file),
+        blind=blind,
     )
     server = make_server(app, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"{len(clips)} clips · labels in {app.labels_file} · open {url} · stop with Ctrl+C")
     if not app.payload()["video"]:
         print("No video file for this match: the clips are listed without playback.")
-    why = app.gpt.unavailable()
-    print(
-        f"GPT reading: {'off, ' + why if why else 'on (' + app.gpt.st['model'] + '; each reading uses OpenAI credit)'}"
-    )
+    if blind:
+        print("Blind labelling: the suggestions, GPT's readings and your earlier labels are hidden.")
+    else:
+        why = app.gpt.unavailable()
+        state = "off, " + why if why else "on (" + app.gpt.st["model"] + "; each reading uses OpenAI credit)"
+        print(f"GPT reading: {state}")
     if open_browser:
         webbrowser.open(url)
     try:

@@ -6,10 +6,12 @@ and pap.video.clip_video cuts the frames the model asks for from the match video
 
 How a structure is read follows the analyst's rules (`RULES`). A system counts the outfield players,
 without the goalkeeper, line by line from the team's own goal. The moment is the third where the
-ball is. The analyst gave the next three rules on 2026-12-24:
+ball is. The analyst gave the next rules on 2026-12-24:
+- the first line is defined by function: the players who stay behind the ball to build up or as
+  balance (rest defence), a full-back or midfielder doing that job included, even a little higher;
 - a player forms a line of his own only when he is clearly alone between two lines;
-- players off screen are placed from the context, and 'unclear' is kept for clips where even the
-  context does not tell the structure;
+- players off screen are placed from the context, and 'unclear' is kept for clips where too many
+  are off screen to place them;
 - when the structure changes during the clip (a full-back joining the front line as the ball goes
   into the box), both structures are given, each with the clip times when it holds.
 
@@ -54,6 +56,7 @@ UNCLEAR = L.UNCLEAR
 VIDEO_ID = "clip"  # the model sees one video per request
 CALLS = ("video_metadata_call", "video_read_call")
 MOMENTS = ("build_up", "progression", "finishing")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 KEY_RE = re.compile(r"sk-[A-Za-z0-9_\-*.]{6,}")
 MAX_STRUCTURES = 2  # the analyst's rule: the structure, and the one it changes into
 MOMENT_RULES = {
@@ -68,12 +71,15 @@ How the analyst reads a structure:
 - Count the team's outfield players, without the goalkeeper, line by line from their own goal \
 towards the goal they attack: 3-2-5 means three players in the first line, two in the second and \
 five in the last.
+- The first line is defined by function, not by height: it holds the players who stay behind the \
+ball to build up or as balance (rest defence), that is the centre-backs and any full-back or \
+midfielder doing that job, even when he stands a little higher than them.
 - A player forms a line of his own only when he is clearly alone between two lines, for example a \
 No. 10 well ahead of the midfielders. A player slightly ahead of or behind a line belongs to the \
 nearest line.
 - Players off screen: place them from the context (the visible players, the ball, the phase of play, \
-where they must be), as the analyst does. Answer "unclear" only when even the context does not tell \
-the structure.
+where they must be), as the analyst does. Answer "unclear" when too many players are off screen to \
+place them from the context.
 - If the structure changes during the clip, for example a full-back or a midfielder joins the front \
 line as the ball goes into the box, give both structures in time order, each with the clip times \
 (in seconds) when it holds. Otherwise give one structure for the whole clip.
@@ -99,7 +105,7 @@ lasts {seconds} s; you can read at most {frames} frames in total, at no more tha
 
 Structures to choose from: {choices}."""
 PROMPT_VERSION = (
-    "v2-" + hashlib.sha256("\n".join((RULES, EXAMPLES_INTRO, EXAMPLE_TEXT, CLIP_TEXT)).encode()).hexdigest()[:8]
+    "v3-" + hashlib.sha256("\n".join((RULES, EXAMPLES_INTRO, EXAMPLE_TEXT, CLIP_TEXT)).encode()).hexdigest()[:8]
 )
 COLUMNS = [
     "clip_id",
@@ -830,16 +836,29 @@ def estimate(
     st: Dict,
     measured: Optional[pd.Series] = None,
     extra_frames_per_clip: float = 0.0,
+    extra_output_tokens_per_clip: float = 0.0,
 ) -> Dict:
     """Expected cost of reading `n_clips` clips of `seconds` in all. From earlier readings when there
-    are some (plus `extra_frames_per_clip`, e.g. example frames those readings did not have, each
-    sent about twice over the requests and counted at the full input price); else from the frame
-    budget (frames of the largest size, each sent about twice, plus the answer)."""
+    are some, plus what those readings did not have: `extra_frames_per_clip` (e.g. example frames,
+    each sent about twice over the requests and counted at the full input price) and
+    `extra_output_tokens_per_clip` (e.g. more reasoning); else from the frame budget (frames of the
+    largest size, each sent about twice, plus the answer)."""
     measured = pd.to_numeric(measured, errors="coerce").dropna() if measured is not None else pd.Series(dtype=float)
-    extra = 2 * extra_frames_per_clip * frame_tokens(st) * st["price_input_per_m"] / 1e6
+    extra = (
+        2 * extra_frames_per_clip * frame_tokens(st) * st["price_input_per_m"]
+        + extra_output_tokens_per_clip * st["price_output_per_m"]
+    ) / 1e6
     if len(measured):
         per_clip = float(measured.mean()) + extra
-        basis = f"mean of {len(measured)} earlier readings" + (" plus the example frames" if extra else "")
+        added = [
+            w
+            for w, x in (
+                ("the example frames", extra_frames_per_clip),
+                ("more reasoning", extra_output_tokens_per_clip),
+            )
+            if x
+        ]
+        basis = f"mean of {len(measured)} earlier readings" + (" plus " + " and ".join(added) if added else "")
         return {"per_clip": round(per_clip, 3), "total": round(per_clip * n_clips, 2), "basis": basis}
     frames = min(float(st["max_frames_per_clip"]) * n_clips, seconds * float(st["max_fps"]))
     tokens_in = frames * frame_tokens(st) * 2

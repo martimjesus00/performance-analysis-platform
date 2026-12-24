@@ -44,7 +44,7 @@
   .act { padding: 8px 12px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .act select { flex: 1; min-width: 160px; }
   .status { font-size: 12px; font-weight: 600; }
-  .status.confirmed { color: var(--ok); } .status.corrected { color: var(--fix); } .status.unclear { color: var(--unc); }
+  .status.confirmed, .status.saved { color: var(--ok); } .status.corrected { color: var(--fix); } .status.unclear { color: var(--unc); }
   .pager { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 20px; }
   .empty { color: var(--mute); text-align: center; padding: 60px 0; }
 </style>
@@ -89,15 +89,21 @@ function pct(x) { return Math.round(100 * x) + "%"; }
 function statusOf(clip) {
   const l = data.labels[clip.clip_id];
   if (l === undefined) return "";
+  if (data.blind) return l === "unclear" ? "unclear" : "saved";  // blind: no comparison with the suggestion
   return l === "unclear" ? "unclear" : (l === clip.suggested ? "confirmed" : "corrected");
 }
 function visible() {
   const team = document.getElementById("team").value, moment = document.getElementById("moment").value;
   const state = document.getElementById("state").value;
   return data.clips.filter(c => (!team || String(c.team_id) === team) && (!moment || c.moment === moment) &&
-    (!state || (state === "todo" ? statusOf(c) === "" : statusOf(c) === state)));
+    (!state || (state === "todo" ? statusOf(c) === "" : state === "done" ? statusOf(c) !== "" : statusOf(c) === state)));
 }
 function showSummary(s) {
+  if (data.blind) {
+    document.getElementById("summary").textContent =
+      `Labelled ${Object.keys(data.labels).length} of ${data.clips.length} · blind: suggestions and earlier labels hidden`;
+    return;
+  }
   const right = s.agreement === null ? "" : ` · suggestion right in ${s.confirmed} of ${s.confirmed + s.corrected} (${pct(s.agreement)})`;
   const earlier = s.earlier ? ` · ${s.earlier} earlier labels kept (clips cut before)` : "";
   const g = data.gpt && data.gpt.summary && data.gpt.summary.gpt;
@@ -251,7 +257,7 @@ async function save(clip, label, statusEl, buttons) {
     data.summary = out.summary;
     if (out.gpt_summary) data.gpt.summary = out.gpt_summary;
     statusEl.className = "status " + out.status;
-    statusEl.textContent = out.status === "confirmed" ? "Confirmed" : out.status === "corrected" ? "Corrected" : "Impossible to identify";
+    statusEl.textContent = { confirmed: "Confirmed", corrected: "Corrected", saved: "Saved" }[out.status] || "Impossible to identify";
     showSummary(out.summary);
   } catch (e) {
     statusEl.className = "status"; statusEl.textContent = "Not saved: " + e.message;
@@ -263,6 +269,7 @@ function card(clip) {
   meta.append(el("span", { class: "team" }, clip.team), el("span", { class: "chip" }, MOMENT[clip.moment] || clip.moment),
     el("span", { class: "when" }, `${clip.period} ${clip.clock} · ${clip.seconds.toFixed(1)} s`));
   c.append(meta, player(clip));
+  if (data.blind) return blindCard(c, clip);
   const s = el("div", { class: "suggest" });
   const name = data.display[clip.suggested] || clip.suggested;
   s.append(el("div", {}, "Suggested system "), el("b", {}, name));
@@ -296,6 +303,38 @@ function card(clip) {
   c.append(s, gptBlock(clip, sel), act);
   return c;
 }
+function blindCard(c, clip) {  // label from the video alone: no suggestion, no GPT, no earlier label
+  const act = el("div", { class: "act" });
+  const sel = el("select");
+  const current = data.labels[clip.clip_id] ?? "";
+  const pick = el("option", { value: "" }, "Choose the system…");
+  if (current === "") pick.selected = true;
+  sel.append(pick);
+  let group = null;
+  for (const sys of data.systems[String(clip.n_players)]) {
+    const label = sys.in_possession ? "In possession" : "Line-up formations";
+    if (!group || group.label !== label) { group = el("optgroup", { label }); sel.append(group); }
+    const o = el("option", { value: sys.name }, sys.display);
+    if (sys.name === current) o.selected = true;
+    group.append(o);
+  }
+  const unclear = el("option", { value: "unclear" }, "Impossible to identify");
+  if (current === "unclear") unclear.selected = true;
+  sel.append(unclear);
+  const saveBtn = el("button", { class: "primary", title: "Save the system chosen in the list" }, "Save choice");
+  const noneBtn = el("button", { title: "No system can be identified in this clip" }, "Impossible to identify");
+  const st = el("span", { class: "status " + statusOf(clip) },
+    { saved: "Saved", unclear: "Impossible to identify" }[statusOf(clip)] || "");
+  const all = [saveBtn, noneBtn];
+  saveBtn.onclick = () => {
+    if (!sel.value) { st.className = "status"; st.textContent = "Choose a system first"; return; }
+    save(clip, sel.value, st, all);
+  };
+  noneBtn.onclick = () => { sel.value = "unclear"; save(clip, "unclear", st, all); };
+  act.append(sel, saveBtn, noneBtn, st);
+  c.append(act);
+  return c;
+}
 function applyFilters() { list = visible(); page = 0; render(); }
 function render() {
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
@@ -312,7 +351,12 @@ function render() {
 }
 async function init() {
   data = await (await fetch("/api/clips")).json();
-  document.getElementById("title").textContent = `Clip review · ${data.title}`;
+  document.getElementById("title").textContent = `Clip review${data.blind ? " (blind)" : ""} · ${data.title}`;
+  if (data.blind) {  // the comparison states make no sense blind: to label, all, done
+    const state = document.getElementById("state");
+    state.replaceChildren(el("option", { value: "todo" }, "To label"), el("option", { value: "" }, "All clips"),
+      el("option", { value: "done" }, "Labelled"));
+  }
   const teams = [...new Map(data.clips.map(c => [c.team_id, c.team])).entries()];
   for (const [id, name] of teams) document.getElementById("team").append(el("option", { value: String(id) }, name));
   ["team", "moment", "state"].forEach(id => document.getElementById(id).onchange = applyFilters);

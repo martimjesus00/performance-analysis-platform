@@ -126,7 +126,9 @@ def test_the_prompt_restates_the_analysts_rules(video):
     rules = G.RULES
     assert "without the goalkeeper" in rules and "3-2-5 means three players in the first line" in rules
     assert "clearly alone between two lines" in rules and "belongs to the\nnearest line" not in rules
-    assert "place them from the context" in rules and 'Answer "unclear" only when even the context' in rules
+    assert "The first line is defined by function, not by height" in rules and "rest defence" in rules
+    assert "place them from the context" in rules and 'Answer "unclear" when too many players are off screen' in rules
+    assert G.PROMPT_VERSION.startswith("v3-")
     assert "give both structures in time order" in rules and "examples of his criterion" in rules
     text = G.clip_text(_task(), clip(video), G.structures(10))
     assert "the ball is in their own third" in text and "towards the right side of the screen" in text
@@ -753,3 +755,64 @@ def test_the_estimate_adds_the_example_frames_to_earlier_readings():
     plain = G.estimate(10, 80.0, ST, pd.Series([0.1]))
     more = G.estimate(10, 80.0, ST, pd.Series([0.1]), extra_frames_per_clip=18)
     assert more["per_clip"] > plain["per_clip"] == 0.1 and "plus the example frames" in more["basis"]
+
+
+def test_the_estimate_adds_more_reasoning_when_the_effort_goes_up():
+    more = G.estimate(10, 80.0, ST, pd.Series([0.2]), extra_output_tokens_per_clip=4000)
+    assert more["per_clip"] == pytest.approx(0.2 + 4000 * ST["price_output_per_m"] / 1e6, abs=1e-3)
+    assert "plus more reasoning" in more["basis"]
+
+
+# ----------------------------------------------------------------------------- blind labelling
+class BlindMatch(FakeMatch):
+    events = pd.DataFrame({"period": ["1H", "1H"], "video_s": [1.0, 60.0], "minute": [0, 1], "second": [1, 0]})
+
+
+def test_blind_labelling_hides_suggestions_gpt_and_earlier_labels(tmp_path):
+    from pap.review import server as S
+
+    clips = pd.DataFrame([_clip_row(), _clip_row(clip_id="1-2-offensive-4-finishing-90", moment="finishing")])
+    labels_file = tmp_path / "labels.csv"
+    L.save_label(labels_file, clips.iloc[0].to_dict(), "2323")  # an earlier label
+    app = S.ReviewApp(clips, labels_file, None, "Test match", gpt=FakeReader(tmp_path / "gpt.csv"), blind=True)
+    data = app.payload()
+    assert data["blind"] and data["labels"] == {} and data["gpt"]["available"] is False
+    assert all(c["suggested_share"] == 0.0 and c["alternatives"] == [] for c in data["clips"])
+    assert data["summary"] == {"blind": True, "reviewed": 0, "clips": 2}
+    out = app.label("1-2-offensive-3-build_up-10", "325")
+    assert out["status"] == "saved" and "agreement" not in out["summary"] and "gpt_summary" not in out
+    assert app.label("1-2-offensive-4-finishing-90", L.UNCLEAR)["status"] == "unclear"
+    assert app.payload()["labels"] == {"1-2-offensive-3-build_up-10": "325", "1-2-offensive-4-finishing-90": L.UNCLEAR}
+    assert L.load_labels(labels_file).set_index("clip_id")["label"]["1-2-offensive-3-build_up-10"] == "325"
+    page_html = app.page.read_text()
+    assert "function blindCard" in page_html and "Choose the system…" in page_html
+
+
+def test_relabelling_offers_every_labelled_clip_even_those_cut_before(tmp_path):
+    from pap import cli
+    from pap.review import server as S
+
+    clips = pd.DataFrame([_clip_row(), _clip_row(clip_id="1-2-offensive-4-finishing-90", moment="finishing")])
+    labels_file = tmp_path / "labels.csv"
+    L.save_label(labels_file, clips.iloc[0].to_dict(), "325")
+    old = {
+        "clip_id": "77-1598-offensive-555-progression-30.0",
+        "match_id": 77,
+        "team_id": SPAIN,
+        "phase": "offensive",
+        "moment": "progression",
+        "start_video_s": 61.0,
+        "end_video_s": 65.5,
+        "suggested": "3412flat",
+    }
+    L.save_label(labels_file, old, L.UNCLEAR)
+    rows = S.labelled_clips(BlindMatch(), clips, L.load_labels(labels_file))
+    assert list(rows["clip_id"]) == ["1-2-offensive-3-build_up-10", old["clip_id"]]
+    earlier = rows.iloc[1]
+    assert (earlier["team"], earlier["period"], earlier["clock"], earlier["n_players"]) == ("Spain", "1H", "1:00", 10)
+    assert (earlier["start_file_s"], earlier["end_file_s"], earlier["seconds"]) == (60.5, 65.0, 4.5)
+    assert earlier["possession_id"] == "555" and earlier["suggested"] == "3412flat"
+    app = S.ReviewApp(rows, labels_file, None, "Test match", blind=True)
+    assert app.label(old["clip_id"], "325")["status"] == "saved"  # a clip cut before can be labelled again
+    args = cli.build_parser().parse_args(["review", "77", "--relabel"])
+    assert args.relabel and not args.blind
