@@ -98,8 +98,9 @@ def test_structures_follow_the_review_page_and_merge_shape_variants():
     assert len(s10) == len(set(s10)) and "3-4-1-2" in s10 and not any("flat" in k for k in s10)
     assert all(sum(map(int, k.split("-"))) == 9 for k in G.structures(9))
     sch = G.schema(s10)
-    assert sch["properties"]["system"]["enum"][-1] == "unclear" and sch["additionalProperties"] is False
-    assert set(sch["required"]) == set(sch["properties"])
+    phase = sch["properties"]["structures"]["items"]
+    assert phase["properties"]["system"]["enum"][-1] == "unclear" and phase["additionalProperties"] is False
+    assert set(sch["required"]) == set(sch["properties"]) and set(phase["required"]) == set(phase["properties"])
     assert G.lines_of("3412flat") == G.lines_of("3-4-1-2") == "3412" and G.lines_of("unclear") == "unclear"
 
 
@@ -121,12 +122,16 @@ def _task(**kw):
 
 
 @needs_ffmpeg
-def test_the_prompt_restates_the_conventions_in_use(video):
-    text = G.prompt_text(_task(), clip(video), G.structures(10))
-    assert "the ball is in their own third" in text and "without the goalkeeper" in text
-    assert "towards the right side of the screen" in text and '"unclear"' in text
-    assert "at most 10 frames" in text and "lasts 6 s" in text
-    assert "side of the screen" not in G.prompt_text(_task(attacks_right=None), clip(video), G.structures(10))
+def test_the_prompt_restates_the_analysts_rules(video):
+    rules = G.RULES
+    assert "without the goalkeeper" in rules and "3-2-5 means three players in the first line" in rules
+    assert "clearly alone between two lines" in rules and "belongs to the\nnearest line" not in rules
+    assert "place them from the context" in rules and 'Answer "unclear" only when even the context' in rules
+    assert "give both structures in time order" in rules and "examples of his criterion" in rules
+    text = G.clip_text(_task(), clip(video), G.structures(10))
+    assert "the ball is in their own third" in text and "towards the right side of the screen" in text
+    assert "at most 10 frames" in text and "lasts 6 s" in text and "2-3-5, 3-2-5" in text
+    assert "side of the screen" not in G.clip_text(_task(attacks_right=None), clip(video), G.structures(10))
 
 
 # ----------------------------------------------------------------------------- the reading loop
@@ -184,13 +189,13 @@ def _read_call(cid="c-read", start=0.0, end=6.0, fps=1.0, size=None, crop=None):
 
 
 ANSWER = {
-    "system": "3-2-5",
-    "second_choice": "2-3-5",
+    "structures": [{"system": "3-2-5", "from_s": 0.0, "to_s": 6.0, "note": "Three centre-backs, two pivots."}],
     "confidence": 0.7,
     "players_seen": 9,
-    "best_moment_s": 3.5,
+    "inferred_players": 1,
     "reason": "Three centre-backs, two pivots, five in the last line.",
 }
+UNCLEAR_ANSWER = {**ANSWER, "structures": [{"system": "unclear", "from_s": 0.0, "to_s": 6.0, "note": "Too few seen."}]}
 
 
 def _check_items(items):
@@ -215,11 +220,13 @@ def test_the_model_reads_metadata_and_frames_then_answers(video):
         _check_items(kw["input"])
         assert kw["tools"] == [{"type": "video_read", "execution": "client"}] and kw["store"] is True
         assert kw["text"]["format"]["strict"] is True and kw["model"] == ST["model"]
+        assert kw["instructions"] == G.RULES and kw["input"][0]["content"][0]["type"] == "input_video_reference"
         return _resp(1, [_meta_call()])
 
     def second(kw):
         _check_items(kw["input"])
         assert kw["previous_response_id"] == "r1" and kw["input"][0]["output"]["width"] == 160
+        assert kw["instructions"] == G.RULES  # instructions are not carried over: sent again
         return _resp(2, [_read_call(fps=1.0)], inp=1500, cached=1000)
 
     def third(kw):
@@ -230,7 +237,8 @@ def test_the_model_reads_metadata_and_frames_then_answers(video):
     client = FakeClient([first, second, third])
     row = G.read_clip(client, _task(), clip(video), ST)
     assert seen["frames"] == 6 and row["frames_read"] == 6 and row["turns"] == 3
-    assert row["system"] == "325" and row["second_choice"] == "235" and row["error"] == ""
+    assert row["system"] == "325" and row["second_choice"] == "" and row["error"] == "" and row["inferred_players"] == 1
+    assert json.loads(row["structures"])[0]["system"] == "325" and row["examples"] == ""
     assert (row["input_tokens"], row["cached_tokens"], row["output_tokens"]) == (10500, 2500, 1300)
     expected = (
         8000 * ST["price_input_per_m"] + 2500 * ST["price_cached_input_per_m"] + 1300 * ST["price_output_per_m"]
@@ -252,19 +260,23 @@ def test_a_read_over_budget_is_answered_with_a_reason_and_the_model_asks_again(v
 
     def done(kw):
         outputs.append(kw["input"][0]["output"])
-        return _resp(9, text=json.dumps({**ANSWER, "system": "unclear", "second_choice": "none"}))
+        return _resp(9, text=json.dumps(UNCLEAR_ANSWER))
 
     client = FakeClient([ask(_read_call("a", fps=2.0)), ask(_read_call("b", fps=1.0, end=3.0)), done])
     row = G.read_clip(client, _task(), clip(video), ST)
     assert isinstance(outputs[0], str) and "frames are left" in outputs[0]
-    assert len(outputs[1]["frames"]) == 3 and row["system"] == "unclear" and row["second_choice"] == "none"
+    assert len(outputs[1]["frames"]) == 3 and row["system"] == "unclear"
 
 
 @needs_ffmpeg
 def test_unusable_answers_are_errors(video):
-    off_list = FakeClient([lambda kw: _resp(1, text=json.dumps({**ANSWER, "system": "9-9"}))])
+    bad = {**ANSWER, "structures": [{"system": "9-9", "from_s": 0, "to_s": 6, "note": ""}]}
+    off_list = FakeClient([lambda kw: _resp(1, text=json.dumps(bad))])
     with pytest.raises(G.ReadingError, match="outside the list"):
         G.read_clip(off_list, _task(), clip(video), ST)
+    empty = FakeClient([lambda kw: _resp(1, text=json.dumps({**ANSWER, "structures": []}))])
+    with pytest.raises(G.ReadingError, match="no structure"):
+        G.read_clip(empty, _task(), clip(video), ST)
     not_json = FakeClient([lambda kw: _resp(1, text="I think 3-2-5")])
     with pytest.raises(G.ReadingError, match="not the JSON"):
         G.read_clip(not_json, _task(), clip(video), ST)
@@ -309,7 +321,7 @@ def test_failed_readings_are_kept_with_the_key_masked(tmp_path, monkeypatch, vid
     assert fake_key not in reader.path.read_text()
     assert G.load_readings(reader.path).empty and len(G.load_readings(reader.path, successful=False)) == 1
     monkeypatch.setattr(
-        G, "read_clip", lambda c, t, v, st: {**{k: "" for k in G.COLUMNS}, "clip_id": t.clip_id, "system": "325"}
+        G, "read_clip", lambda c, t, v, st, *a: {**{k: "" for k in G.COLUMNS}, "clip_id": t.clip_id, "system": "325"}
     )
     rows = reader.read_many([_task(match_id=77), _task(clip_id="c2", match_id=77)])
     assert len(rows) == 2 and set(G.load_readings(reader.path)["clip_id"]) == {"c1", "c2"}
@@ -440,7 +452,14 @@ class FakeReader:
             **{k: "" for k in G.COLUMNS},
             "clip_id": task.clip_id,
             "system": "3412",
-            "second_choice": "325",
+            "structures": json.dumps(
+                [
+                    {"system": "3412", "from_s": 0.0, "to_s": 4.0, "note": "set"},
+                    {"system": "325", "from_s": 4.0, "to_s": 6.0, "note": "the full-back goes up"},
+                ]
+            ),
+            "inferred_players": 1,
+            "examples": "a;b",
             "confidence": 0.8,
             "players_seen": 9,
             "best_moment_s": 2.5,
@@ -493,7 +512,9 @@ def test_the_review_page_asks_gpt_and_shows_its_reading(page):
     L.save_extension(app.extensions_file, cid, 1, 2.0, 0.0, 10.0, 16.0)
     status, out = _call(base + "/api/gpt", {"clip_id": cid})
     assert status == 200 and out["reading"]["display"] == "3-4-1-2" and out["reading"]["name"] == "3412"
-    assert out["reading"]["second_choice"] == "3-2-5" and out["reading"]["confidence"] == 0.8
+    second = out["reading"]["structures"][1]
+    assert (second["display"], second["name"], second["from_s"]) == ("3-2-5", "325", 4.0)
+    assert out["reading"]["confidence"] == 0.8 and out["reading"]["examples"] == 2
     assert reader.tasks[-1].start_file_s == pytest.approx(8.6)  # the analyst's extension is part of the window
     L.save_label(app.labels_file, app.clips.loc[cid].to_dict(), "3412flat")
     status, data = _call(base + "/api/clips")
@@ -502,6 +523,13 @@ def test_the_review_page_asks_gpt_and_shows_its_reading(page):
     assert _call(base + "/api/gpt", {"clip_id": "nope"})[0] == 400
     page_html = app.page.read_text()
     assert "Ask GPT" in page_html and "/api/gpt" in page_html
+    for part in (
+        "function player(clip)",
+        "async function save(",
+        "async function saveExtension(",
+        "function card(clip)",
+    ):
+        assert part in page_html  # the clip cards keep their player, labels and extend buttons
 
 
 def test_gpt_errors_reach_the_page_with_the_key_masked(page):
@@ -536,8 +564,8 @@ def test_the_command_reads_new_labelled_clips_and_reports(tmp_path, monkeypatch,
     read = []
 
     class Reader:
-        def __init__(self, md, video=None, client=None, st=None):
-            self.md, self.st, self.path = md, st, G.results_path(77)
+        def __init__(self, md, video=None, client=None, st=None, labels_file=None, examples=True):
+            self.md, self.st, self.path, self.use_examples = md, st, G.results_path(77), False
 
         def unavailable(self):
             return None
@@ -581,3 +609,147 @@ def test_the_command_reads_new_labelled_clips_and_reports(tmp_path, monkeypatch,
     assert cli.main(["gpt-systems", "77", "--report"]) == 0
     rep = json.loads((tmp_path / "labels" / "77_gpt_report.json").read_text())
     assert rep["gpt"] == {"right": 1, "of": 2, "rate": 0.5} and rep["cost_usd"] == 0.75
+
+
+# ----------------------------------------------------------------------------- the analyst's rules (2026-12-24)
+def test_two_structures_keep_their_times_and_the_longest_is_the_main_one():
+    choices = G.structures(10)
+    two = {
+        "structures": [
+            {"system": "3-2-5", "from_s": 0.0, "to_s": 4.5, "note": "settled"},
+            {"system": "2-2-6", "from_s": 4.5, "to_s": 9.0, "note": "the left-back joins"},
+        ]
+    }
+    items = G.parse_structures(two, choices, 6.0)
+    assert [(i["system"], i["from_s"], i["to_s"]) for i in items] == [("325", 0.0, 4.5), ("226", 4.5, 6.0)]
+    assert G.main_structure(items)["system"] == "325"
+    three = {
+        "structures": [
+            {"system": "3-2-5", "from_s": 0, "to_s": 2, "note": ""},
+            {"system": "2-3-2-3", "from_s": 2, "to_s": 5, "note": ""},
+            {"system": "2-2-6", "from_s": 5, "to_s": 6, "note": ""},
+        ]
+    }
+    kept = G.parse_structures(three, choices, 6.0)
+    assert [i["system"] for i in kept] == ["325", "2323"] and G.main_structure(kept)["system"] == "2323"
+
+
+def _labelled(path):
+    rows = [
+        ("e1", "build_up", 1.0, "325"),
+        ("e2", "build_up", 2.0, "2323"),
+        ("e3", "progression", 3.0, "334"),
+        ("e4", "progression", 4.0, "325"),
+        ("e5", "finishing", 5.0, "235"),
+        ("e6", "finishing", 6.0, "226"),
+        ("u1", "build_up", 7.0, L.UNCLEAR),
+        ("u2", "finishing", 8.0, L.UNCLEAR),
+    ]
+    for cid, moment, start, lab in rows:
+        clip = {
+            "clip_id": cid,
+            "match_id": 77,
+            "team_id": SPAIN,
+            "phase": "offensive",
+            "moment": moment,
+            "start_video_s": start,
+            "end_video_s": start + 3,
+            "suggested": "325",
+        }
+        L.save_label(path, clip, lab)
+    return L.load_labels(path)
+
+
+def test_examples_are_never_the_clip_and_come_from_the_other_half(tmp_path):
+    labels = _labelled(tmp_path / "77_systems.csv")
+    half = G.folds(labels)
+    assert half["e1"] != half["e2"] and half["e3"] != half["e4"] and half["u1"] != half["u2"]
+    for cid in half:
+        ex = G.pick_examples(labels, cid, 6)
+        assert cid not in set(ex["clip_id"]) and all(half[c] != half[cid] for c in ex["clip_id"])
+    assert list(G.pick_examples(labels, "e1", 6)["clip_id"]) == ["e2", "e4", "e6", "u2"]
+    assert list(G.pick_examples(labels, "new", 6)["clip_id"]) == ["e1", "e3", "e5", "e2", "e4", "u1"]
+    assert list(G.pick_examples(labels, "new", 3)["clip_id"]) == ["e1", "e3", "u1"]  # one unclear clip at most
+    assert G.pick_examples(labels, "new", 0).empty and G.pick_examples(labels.iloc[0:0], "new", 6).empty
+
+
+@needs_ffmpeg
+def test_the_examples_go_before_the_clip_with_their_frames_and_labels(tmp_path, video):
+    from pydantic import TypeAdapter
+    from openai.types.responses import ResponseInputItemParam
+
+    labels_file = tmp_path / "77_systems.csv"
+    labels = _labelled(labels_file)
+    seen = {}
+
+    def answer(kw):
+        seen["content"] = kw["input"][0]["content"]
+        TypeAdapter(ResponseInputItemParam).validate_python(kw["input"][0])
+        return _resp(1, text=json.dumps(ANSWER))
+
+    st = {**ST, "examples_per_request": 3, "example_frames": 2}
+    reader = G.Reader(FakeMatch(), video=video, client=FakeClient([answer]), st=st, labels_file=labels_file)
+    reader.path = tmp_path / "77_gpt_systems.csv"
+    row = reader.read(reader.task(labels[labels["clip_id"] == "e1"].iloc[0].to_dict()))
+    content = seen["content"]
+    assert row["error"] == "" and row["examples"] == "e2;e4;u2"
+    assert content[0] == {"type": "input_text", "text": G.EXAMPLES_INTRO}
+    assert [c["type"] for c in content[1:4]] == ["input_text", "input_image", "input_image"]
+    assert (
+        "The analyst's reading: 2-3-2-3." in content[1]["text"]
+        and "frames at 0.8, 2.2 s of a 3 s clip" in content[1]["text"]
+    )
+    assert G.UNCLEAR_EXAMPLE in content[7]["text"]
+    assert content[2]["detail"] == "high" and content[2]["image_url"].startswith("data:image/jpeg;base64,")
+    assert [c["type"] for c in content[-2:]] == ["input_video_reference", "input_text"]
+    assert (
+        reader.clip_video(reader.task(labels.iloc[0].to_dict())).frames_left == ST["max_frames_per_clip"]
+    )  # examples are not the clip's frames
+    no_ex = G.Reader(FakeMatch(), video=video, client=FakeClient([]), st=st, labels_file=labels_file, examples=False)
+    assert no_ex.example_items("e1") == ([], ())
+
+
+def test_an_older_results_file_gets_the_new_columns(tmp_path):
+    import csv
+
+    path = tmp_path / "77_gpt_systems.csv"
+    old = G.COLUMNS[: G.COLUMNS.index("structures")]
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=old)
+        w.writeheader()
+        w.writerow({**{k: "" for k in old}, "clip_id": "a", "system": "325", "prompt": "v1-x"})
+    G.save_reading(path, {"clip_id": "b", "system": "2323", "prompt": "v2-y", "structures": '[{"system": "2323"}]'})
+    rows = G.load_readings(path)
+    assert path.read_text().splitlines()[0] == ",".join(G.COLUMNS) and list(rows["clip_id"]) == ["a", "b"]
+    assert G.structure_lines(rows.iloc[0]) == ["325"] and G.structure_lines(rows.iloc[1]) == ["2323"]
+
+
+def test_any_of_the_structures_and_each_prompt_version_are_scored(tmp_path):
+    labels = pd.DataFrame(
+        {
+            "clip_id": ["a", "b"],
+            "moment": ["finishing", "build_up"],
+            "suggested": ["325", "244"],
+            "label": ["325", "244"],
+        }
+    )
+    path = tmp_path / "r.csv"
+    G.save_reading(path, {"clip_id": "a", "system": "226", "prompt": "v1", "cost_usd": 0.1})
+    G.save_reading(path, {"clip_id": "b", "system": "2413", "prompt": "v1", "cost_usd": 0.1})
+    two = json.dumps([{"system": "226", "from_s": 5, "to_s": 9}, {"system": "325", "from_s": 0, "to_s": 5}])
+    G.save_reading(path, {"clip_id": "a", "system": "226", "prompt": "v2", "structures": two, "cost_usd": 0.2})
+    G.save_reading(path, {"clip_id": "b", "system": "244", "prompt": "v2", "cost_usd": 0.2})
+    rep = G.evaluate(G.load_readings(path), labels)
+    assert rep["gpt"] == {"right": 1, "of": 2, "rate": 0.5} and rep["gpt_any"] == {"right": 2, "of": 2, "rate": 1.0}
+    versions = G.evaluate_versions(path, labels)
+    assert (
+        versions["v1"]["gpt"]["right"] == 0
+        and versions["v2"]["gpt"]["right"] == 1
+        and versions["v2"]["cost_usd"] == 0.4
+    )
+
+
+def test_the_estimate_adds_the_example_frames_to_earlier_readings():
+    plain = G.estimate(10, 80.0, ST, pd.Series([0.1]))
+    more = G.estimate(10, 80.0, ST, pd.Series([0.1]), extra_frames_per_clip=18)
+    assert more["per_clip"] > plain["per_clip"] == 0.1 and "plus the example frames" in more["basis"]

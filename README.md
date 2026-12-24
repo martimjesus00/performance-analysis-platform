@@ -26,7 +26,7 @@ the complete tool, where the video analysis is being added.
 | Phase 1.4 Lines drawn on the broadcast image: semi-automatic calibration from picked landmarks | done, review pending |
 | Phase 1.4 Automatic calibration of every frame (PnLCalib, tested) | awaiting the owner's choice of where it runs |
 | Clip review tool: clips by moment with the suggested system, corrected by the analyst | done, review pending |
-| GPT reading of each clip's system from the video (GPT-6.3 Astra), compared with the analyst's labels | done, first results pending |
+| GPT reading of each clip's system from the video (GPT-6.3 Astra), with the analyst's rules and labelled clips as examples, compared with his labels | done; first run 3 of 18, second version to run |
 | The match cut into the moments of the game (organised attack and defence, transitions, set pieces), with or without tracking | done |
 | Phase 1, offensive phase: build-up, progression and finishing analyses, report | next |
 

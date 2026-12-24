@@ -338,7 +338,8 @@ def _gpt_report_lines(rep: dict) -> List[str]:
     if not rep.get("clips"):
         return ["No labelled clip has a GPT reading yet."]
     out = [
-        f"GPT right in {r(rep['gpt'])} labelled clips · when it names a system: {r(rep['gpt_when_it_answers'])}"
+        f"GPT right in {r(rep['gpt'])} labelled clips (main structure) · your system among its structures: "
+        f"{r(rep.get('gpt_any'))} · when it names a system: {r(rep['gpt_when_it_answers'])}"
         f" · tracking suggestion on the same clips: {r(rep['tracking'])}",
         " | ".join(
             f"{m.replace('_', '-')}: GPT {v['gpt']['right']}/{v['gpt']['of']}, tracking {v['tracking']['right']}/{v['tracking']['of']}"
@@ -372,7 +373,13 @@ def cmd_gpt_systems(args) -> int:
     report_path = config.DATA_DIR / "labels" / f"{args.match_id}_gpt_report.json"
     if not args.report:
         md = load_match(args.match_id, tracking=args.clips == "all")
-        reader = G.Reader(md, Path(args.video) if args.video else None, st=st)
+        reader = G.Reader(
+            md,
+            Path(args.video) if args.video else None,
+            st=st,
+            labels_file=L.labels_path(args.match_id),
+            examples=not args.no_examples,
+        )
         why = reader.unavailable()
         if why:
             print(f"STOPPED: {why}")
@@ -394,11 +401,23 @@ def cmd_gpt_systems(args) -> int:
             ext = L.load_extensions(L.extensions_path(md.match_id))
             tasks = [reader.task(r, ext.get(r["clip_id"], (0.0, 0.0))) for r in rows]
             seconds = sum(t.end_file_s - t.start_file_s for t in tasks)
-            est = G.estimate(len(tasks), seconds, st, same["cost_usd"] if len(same) else None)
+            n_ex = int(st["examples_per_request"]) if reader.use_examples and len(labels) > 1 else 0
+            model_rows = done[done["model"] == st["model"]]
+            if len(same):
+                est = G.estimate(len(tasks), seconds, st, same["cost_usd"])
+            else:
+                had = bool(model_rows["examples"].dropna().astype(str).str.len().gt(0).any())
+                extra = 0 if had else n_ex * int(st["example_frames"])
+                est = G.estimate(len(tasks), seconds, st, model_rows["cost_usd"] if len(model_rows) else None, extra)
             print(
                 f"{len(tasks)} clips ({seconds:.0f} s of video) for {st['model']}, {st['reasoning_effort']} effort: "
                 f"about ${est['total']:.2f} (${est['per_clip']:.2f} a clip; {est['basis']})."
             )
+            if n_ex:
+                print(
+                    f"Each clip goes with up to {n_ex} of your labelled clips as examples: never itself, and for a "
+                    "labelled clip only clips of the other half, so the score counts clips that were not examples."
+                )
             if not args.yes and input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes", "s", "sim"):
                 print("Nothing read.")
                 return 0
@@ -410,10 +429,20 @@ def cmd_gpt_systems(args) -> int:
                     print(f"{head}: not read, {row['error']}")
                     return
                 lab = label_of.get(row["clip_id"])
-                mark = "" if lab is None else (" ✓" if G.lines_of(lab) == G.lines_of(row["system"]) else " ✗")
+                found = G.structure_lines(row)
+                mark = ""
+                if lab is not None:
+                    mark = (
+                        " ✓"
+                        if G.lines_of(lab) == G.lines_of(row["system"])
+                        else " ≈"
+                        if G.lines_of(lab) in found
+                        else " ✗"
+                    )
                 yours = "" if lab is None else f" · yours {G.display(G.lines_of(lab))}{mark}"
+                seen = " → ".join(G.display(x) for x in found)
                 print(
-                    f"{head}: GPT {G.display(row['system'])} ({round(100 * float(row['confidence']))}% sure){yours}"
+                    f"{head}: GPT {seen} ({round(100 * float(row['confidence']))}% sure){yours}"
                     f" · {row['frames_read']} frames · ${float(row['cost_usd']):.2f}"
                 )
 
@@ -429,9 +458,17 @@ def cmd_gpt_systems(args) -> int:
                 "Nothing to read: those clips already have a reading with this model and prompt (--redo reads again)."
             )
     rep = G.evaluate(G.load_readings(G.results_path(args.match_id)), labels)
+    versions = G.evaluate_versions(G.results_path(args.match_id), labels)
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    report_path.write_text(json.dumps({**rep, "by_prompt": versions}, indent=1), encoding="utf-8")
     print("\n".join(_gpt_report_lines(rep)))
+    if len(versions) > 1:
+        print(
+            "By prompt version: "
+            + " · ".join(
+                f"{v}: {x['gpt']['right']} of {x['gpt']['of']} right" for v, x in versions.items() if x.get("clips")
+            )
+        )
     print(f"Readings: {G.results_path(args.match_id)} · report: {report_path}")
     return 0
 
@@ -549,6 +586,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument(
         "--report", action="store_true", help="only compare the readings so far with the labels (no API calls)"
     )
+    g.add_argument("--no-examples", action="store_true", help="read without your labelled clips as examples")
     g.set_defaults(func=cmd_gpt_systems)
 
     b = sub.add_parser("broadcast", help="formation lines drawn on the broadcast frame at one video-file time, as PNG")

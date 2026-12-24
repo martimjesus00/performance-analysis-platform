@@ -101,21 +101,29 @@ function showSummary(s) {
   const right = s.agreement === null ? "" : ` · suggestion right in ${s.confirmed} of ${s.confirmed + s.corrected} (${pct(s.agreement)})`;
   const earlier = s.earlier ? ` · ${s.earlier} earlier labels kept (clips cut before)` : "";
   const g = data.gpt && data.gpt.summary && data.gpt.summary.gpt;
-  const gpt = g && g.of ? ` · GPT right in ${g.right} of ${g.of}` : "";
+  const a = data.gpt && data.gpt.summary && data.gpt.summary.gpt_any;
+  const also = a && g && a.right > g.right ? ` (your system among its structures in ${a.right})` : "";
+  const gpt = g && g.of ? ` · GPT right in ${g.right} of ${g.of}${also}` : "";
   document.getElementById("summary").textContent = `Reviewed ${s.reviewed} of ${data.clips.length}${right}${gpt}${earlier}`;
 }
-function gptBlock(clip, sel) {  // GPT's reading of the clip, and a button to ask for one
+function gptBlock(clip, sel) {  // GPT's reading of the clip (one structure, or two with their times), and a button to ask
   const g = el("div", { class: "gpt" });
+  const secs = (a, b) => (a === null || b === null ? "" : `${a.toFixed(1)}–${b.toFixed(1)} s`);
   const show = (r, note) => {
     g.replaceChildren();
     const head = el("div", { class: "head" }, "GPT reading ");
     if (r) {
-      head.append(el("b", {}, r.system === "unclear" ? "Impossible to identify" : r.display));
-      if (r.name) {
-        const pick = el("button", { title: "Select GPT's system in the list below (then Save choice)" }, "Pick");
-        pick.onclick = () => { sel.value = r.name; };
-        head.append(pick);
-      }
+      r.structures.forEach((s, i) => {
+        if (i) head.append(el("span", { class: "why" }, "then"));
+        head.append(el("b", {}, s.system === "unclear" ? "Impossible to identify" : s.display));
+        const when = secs(s.from_s, s.to_s);
+        if (r.structures.length > 1 && when) head.append(el("span", { class: "why" }, when));
+        if (s.name) {
+          const pick = el("button", { title: "Select this system in the list below (then Save choice)" }, "Pick");
+          pick.onclick = () => { sel.value = s.name; };
+          head.append(pick);
+        }
+      });
     } else {
       head.append(el("span", { class: "why" }, data.gpt.available ? "not read yet" : `off: ${data.gpt.why}`));
     }
@@ -137,12 +145,15 @@ function gptBlock(clip, sel) {  // GPT's reading of the clip, and a button to as
     head.append(ask);
     g.append(head);
     if (r) {
-      const bits = [r.confidence === null ? "" : `${pct(r.confidence)} sure`,
-        r.second_choice && r.second_choice !== "none" ? `then ${r.second_choice}` : "",
-        r.players_seen === null ? "" : `${r.players_seen} outfield players seen`,
-        r.best_moment_s === null ? "" : `clearest at ${r.best_moment_s.toFixed(1)} s`,
+      const seen = r.players_seen === null ? "" : `${r.players_seen} outfield players seen` +
+        (r.inferred_players ? `, ${r.inferred_players} placed from the context` : "");
+      const bits = [r.confidence === null ? "" : `${pct(r.confidence)} sure`, seen,
+        r.examples ? `${r.examples} of your clips as examples` : "",
         r.cost_usd === null ? "" : `$${r.cost_usd.toFixed(2)}`].filter(Boolean).join(" · ");
-      g.append(el("div", { class: "why" }, bits), el("div", { class: "why" }, r.reason));
+      g.append(el("div", { class: "why" }, bits));
+      const notes = r.structures.filter(s => s.note).map(s => `${s.display}: ${s.note}`).join(" · ");
+      if (notes) g.append(el("div", { class: "why" }, notes));
+      g.append(el("div", { class: "why" }, r.reason));
     }
     if (note) g.append(el("div", { class: "why" }, note));
   };

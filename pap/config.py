@@ -147,6 +147,8 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "max_retries": (int, "retries of a failed API request"),
         "workers": (int, "clips read at the same time"),
         "ffmpeg_timeout_s": (NUM, "timeout of one ffmpeg run that cuts frames (s)"),
+        "examples_per_request": (int, "the analyst's labelled clips shown as examples before a clip (0: none)"),
+        "example_frames": (int, "frames shown of each example clip"),
         "price_input_per_m": (NUM, "USD per million input tokens (cost estimate only)"),
         "price_cached_input_per_m": (NUM, "USD per million cached input tokens (cost estimate only)"),
         "price_output_per_m": (NUM, "USD per million output tokens, reasoning included (cost estimate only)"),
@@ -208,6 +210,12 @@ CHECKS = [
             st["gpt"]["max_frames_per_clip"] > 0 and st["gpt"]["max_fps"] > 0 and st["gpt"]["frame_max_width"] >= 64
         ),
         "with max_fps must be above 0 (and frame_max_width at least 64)",
+    ),
+    (
+        "gpt",
+        "example_frames",
+        lambda st: st["gpt"]["example_frames"] >= 1 and st["gpt"]["examples_per_request"] >= 0,
+        "must be at least 1 (and examples_per_request not negative)",
     ),
     (
         "channels",

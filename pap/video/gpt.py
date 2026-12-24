@@ -2,19 +2,27 @@
 
 This complements the system suggested from tracking (pap.analysis.clips). GPT-6.3 Astra watches the
 clip itself through the Responses API `video_read` tool, with client execution: nothing is uploaded,
-and pap.video.clip_video cuts the frames the model asks for from the match video on disk. The model
-answers with one of the structures the review page offers, or 'unclear'.
+and pap.video.clip_video cuts the frames the model asks for from the match video on disk.
 
-The prompt only restates conventions already in use. The moments are the thirds of the organised
-attack ('moments' settings). A system counts the outfield players, without the goalkeeper, line by
-line from the team's own goal (pap.analysis.formations.in_possession_template). 'unclear' is the
-analyst's own option when the footage does not show the system.
+How a structure is read follows the analyst's rules (`RULES`). A system counts the outfield players,
+without the goalkeeper, line by line from the team's own goal. The moment is the third where the
+ball is. The analyst gave the next three rules on 2026-12-24:
+- a player forms a line of his own only when he is clearly alone between two lines;
+- players off screen are placed from the context, and 'unclear' is kept for clips where even the
+  context does not tell the structure;
+- when the structure changes during the clip (a full-back joining the front line as the ball goes
+  into the box), both structures are given, each with the clip times when it holds.
+
+The structures offered are those of the review page, with shape variants of the same lines merged.
+Clips the analyst labelled come first as examples of his criterion: a few frames of each and his
+label. A clip is never its own example. A labelled clip only gets examples from the other half of
+the labelled clips (`folds`), so accuracy is always measured on clips that were not examples.
 
 Every reading is appended to data/labels/<match>_gpt_systems.csv (git-ignored). Each row keeps the
-model, the prompt version, the frames read, the tokens used and their estimated cost (at the prices
-in the 'gpt' settings; the OpenAI dashboard has the billed amount). The latest successful reading of
-a clip is its reading. `evaluate` compares readings with the analyst's labels and with the tracking
-suggestion.
+model, the prompt version, the examples, the frames read, the tokens used and their estimated cost
+(at the prices in the 'gpt' settings; the OpenAI dashboard has the billed amount). The latest
+successful reading of a clip is its reading. `evaluate` compares readings with the analyst's labels
+and with the tracking suggestion.
 
 The API key comes from OPENAI_API_KEY in the .env file (scripts/set_openai_key.sh), never from code,
 settings or logs.
@@ -33,7 +41,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -43,39 +51,56 @@ from pap.review import labels as L
 from pap.video.clip_video import ClipVideo, probe
 
 UNCLEAR = L.UNCLEAR
-NONE = "none"
 VIDEO_ID = "clip"  # the model sees one video per request
 CALLS = ("video_metadata_call", "video_read_call")
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+MOMENTS = ("build_up", "progression", "finishing")
 KEY_RE = re.compile(r"sk-[A-Za-z0-9_\-*.]{6,}")
+MAX_STRUCTURES = 2  # the analyst's rule: the structure, and the one it changes into
 MOMENT_RULES = {
     "build_up": ("build-up", "the ball is in their own third"),
     "progression": ("progression", "the ball is in the middle third"),
     "finishing": ("finishing", "the ball is in the final third, the one they attack"),
 }
-PROMPT = """You are assisting a football performance analyst. The video is a clip of the TV broadcast \
-of {match}.
+RULES = """You assist a football performance analyst by reading, from TV broadcast footage, the \
+structure (system) of the team in possession during its organised attack.
 
-In this clip {team} have the ball in their organised attack, in the {moment} ({rule}). {direction}\
-Tell the two teams apart by their kits.
+How the analyst reads a structure:
+- Count the team's outfield players, without the goalkeeper, line by line from their own goal \
+towards the goal they attack: 3-2-5 means three players in the first line, two in the second and \
+five in the last.
+- A player forms a line of his own only when he is clearly alone between two lines, for example a \
+No. 10 well ahead of the midfielders. A player slightly ahead of or behind a line belongs to the \
+nearest line.
+- Players off screen: place them from the context (the visible players, the ball, the phase of play, \
+where they must be), as the analyst does. Answer "unclear" only when even the context does not tell \
+the structure.
+- If the structure changes during the clip, for example a full-back or a midfielder joins the front \
+line as the ball goes into the box, give both structures in time order, each with the clip times \
+(in seconds) when it holds. Otherwise give one structure for the whole clip.
+- Readings by the analyst of other clips may come first, as examples of his criterion: follow it.
 
-Identify the structure (system) of {team} in possession. Count their outfield players, without the \
-goalkeeper, line by line from their own goal towards the goal they attack: 3-2-5 means three \
-players in the first line, two in the second and five in the last. {team} have {players} outfield \
-players on the pitch. Judge the structure from what the footage shows; if it does not show enough of \
-{team} to identify it, answer "unclear".
+Tell the two teams apart by their kits. Use the video_read tool to watch the clip: look at the \
+whole clip sparsely first, then look closer (a shorter interval, a higher rate or a crop) where it \
+helps.
 
-Structures to choose from: {choices}.
+Answer with the JSON object only: structures (one, or two in time order, each with system, a \
+structure from the list or "unclear", from_s, to_s and a short note on what defines it), \
+confidence (0 to 1), players_seen (the most outfield players of the team visible at the same time), \
+inferred_players (how many you placed from the context) and reason (one or two sentences)."""
+EXAMPLES_INTRO = "Examples of the analyst's readings (other clips of this match):"
+EXAMPLE_TEXT = (
+    "Example {i}: {team}, {moment} ({rule}), attacking towards the {side} side of the screen; frames at {times} s "
+    "of a {seconds} s clip. The analyst's reading: {label}."
+)
+UNCLEAR_EXAMPLE = "unclear (the structure cannot be told, even from the context)"
+CLIP_TEXT = """The clip to read is the video. Match: {match}. {team} have the ball in their organised \
+attack, in the {moment} ({rule}). {direction}{team} have {players} outfield players on the pitch. The clip \
+lasts {seconds} s; you can read at most {frames} frames in total, at no more than {fps} frames per second.
 
-Use the video_read tool to watch the clip, which lasts {seconds} s. You can read at most {frames} \
-frames in total, at no more than {fps} frames per second: look at the whole clip sparsely first, then \
-look closer (a shorter interval, a higher rate or a crop) where it helps.
-
-Answer with the JSON object only: system (the closest structure from the list, or "unclear"), \
-second_choice (the next most likely structure, or "none"), confidence (0 to 1), players_seen (the \
-most outfield players of {team} visible at the same time), best_moment_s (the clip time, in seconds, \
-where the structure is clearest) and reason (one or two sentences on what you saw)."""
-PROMPT_VERSION = "v1-" + hashlib.sha256(PROMPT.encode("utf-8")).hexdigest()[:8]
+Structures to choose from: {choices}."""
+PROMPT_VERSION = (
+    "v2-" + hashlib.sha256("\n".join((RULES, EXAMPLES_INTRO, EXAMPLE_TEXT, CLIP_TEXT)).encode()).hexdigest()[:8]
+)
 COLUMNS = [
     "clip_id",
     "match_id",
@@ -102,6 +127,9 @@ COLUMNS = [
     "seconds",
     "error",
     "read_at",
+    "structures",
+    "inferred_players",
+    "examples",
 ]
 
 
@@ -128,6 +156,8 @@ def settings() -> Dict:
         "max_retries": config.get("gpt", "max_retries"),
         "workers": config.get("gpt", "workers"),
         "ffmpeg_timeout_s": config.get("gpt", "ffmpeg_timeout_s"),
+        "examples_per_request": config.get("gpt", "examples_per_request"),
+        "example_frames": config.get("gpt", "example_frames"),
         "price_input_per_m": config.get("gpt", "price_input_per_m"),
         "price_cached_input_per_m": config.get("gpt", "price_cached_input_per_m"),
         "price_output_per_m": config.get("gpt", "price_output_per_m"),
@@ -161,17 +191,27 @@ def structures(n_players: int) -> List[str]:
 
 
 def schema(choices: List[str]) -> Dict:
-    return {
+    phase = {
         "type": "object",
         "properties": {
             "system": {"type": "string", "enum": choices + [UNCLEAR]},
-            "second_choice": {"type": "string", "enum": choices + [NONE]},
+            "from_s": {"type": "number"},
+            "to_s": {"type": "number"},
+            "note": {"type": "string"},
+        },
+        "required": ["system", "from_s", "to_s", "note"],
+        "additionalProperties": False,
+    }
+    return {
+        "type": "object",
+        "properties": {
+            "structures": {"type": "array", "items": phase},
             "confidence": {"type": "number"},
             "players_seen": {"type": "integer"},
-            "best_moment_s": {"type": "number"},
+            "inferred_players": {"type": "integer"},
             "reason": {"type": "string"},
         },
-        "required": ["system", "second_choice", "confidence", "players_seen", "best_moment_s", "reason"],
+        "required": ["structures", "confidence", "players_seen", "inferred_players", "reason"],
         "additionalProperties": False,
     }
 
@@ -192,14 +232,14 @@ class ClipTask:
     attacks_right: Optional[bool] = None
 
 
-def prompt_text(task: ClipTask, video: ClipVideo, choices: List[str]) -> str:
+def clip_text(task: ClipTask, video: ClipVideo, choices: List[str]) -> str:
     moment, rule = MOMENT_RULES.get(task.moment, (task.moment.replace("_", "-"), "organised attack"))
     direction = (
         ""
         if task.attacks_right is None
         else f"They attack towards the {'right' if task.attacks_right else 'left'} side of the screen. "
     )
-    return PROMPT.format(
+    return CLIP_TEXT.format(
         match=task.match,
         team=task.team,
         moment=moment,
@@ -210,6 +250,22 @@ def prompt_text(task: ClipTask, video: ClipVideo, choices: List[str]) -> str:
         seconds=f"{video.duration:g}",
         frames=video.max_frames,
         fps=f"{video.max_fps:g}",
+    )
+
+
+def example_text(i: int, task: ClipTask, label: str, times: List[float], seconds: float) -> str:
+    moment, rule = MOMENT_RULES.get(task.moment, (task.moment.replace("_", "-"), "organised attack"))
+    side = "right" if task.attacks_right else "left" if task.attacks_right is not None else "unknown"
+    lab = lines_of(label)
+    return EXAMPLE_TEXT.format(
+        i=i,
+        team=task.team,
+        moment=moment,
+        rule=rule,
+        side=side,
+        times=", ".join(f"{t:.1f}" for t in times),
+        seconds=f"{seconds:g}",
+        label=UNCLEAR_EXAMPLE if lab == UNCLEAR else display(lab),
     )
 
 
@@ -276,13 +332,54 @@ class Usage:
         ) / per_m
 
 
-def read_clip(client, task: ClipTask, video: ClipVideo, st: Optional[Dict] = None) -> Dict:
-    """Let the model watch `video` and return the reading as a results row (no `error`)."""
+def parse_structures(data: Dict, choices: List[str], duration: float) -> List[Dict]:
+    """The structures of an answer, checked: one or two, from the list, in time order (each clipped
+    to the clip); with more than two, the two that hold longest are kept."""
+    items = data.get("structures") or []
+    if not items:
+        raise ReadingError("the answer gives no structure")
+    out = []
+    for it in items:
+        system = it.get("system")
+        if system not in choices + [UNCLEAR]:
+            raise ReadingError(f"the answer names a structure outside the list: {system!r}")
+        a = min(max(0.0, float(it.get("from_s") or 0.0)), duration)
+        b = min(max(a, float(it.get("to_s") if it.get("to_s") is not None else duration)), duration)
+        out.append(
+            {
+                "system": lines_of(system),
+                "from_s": round(a, 2),
+                "to_s": round(b, 2),
+                "note": str(it.get("note", "")).strip(),
+            }
+        )
+    if len(out) > MAX_STRUCTURES:
+        keep = sorted(sorted(range(len(out)), key=lambda i: out[i]["from_s"] - out[i]["to_s"])[:MAX_STRUCTURES])
+        out = [out[i] for i in keep]
+    return out
+
+
+def main_structure(items: List[Dict]) -> Dict:
+    """The structure that holds longest (the first one on a tie)."""
+    return max(items, key=lambda it: (it["to_s"] - it["from_s"], -items.index(it)))
+
+
+def read_clip(
+    client,
+    task: ClipTask,
+    video: ClipVideo,
+    st: Optional[Dict] = None,
+    examples: Optional[List[Dict]] = None,
+    example_ids: Tuple[str, ...] = (),
+) -> Dict:
+    """Let the model watch `video` (after the analyst's `examples`, input items) and return the
+    reading as a results row (no `error`)."""
     st = st or settings()
     t0 = time.time()
     choices = structures(task.n_players)
     common = {
         "model": st["model"],
+        "instructions": RULES,  # not carried over by previous_response_id: sent with every request
         "tools": [{"type": "video_read", "execution": "client"}],
         "text": {
             "format": {"type": "json_schema", "name": "system_reading", "schema": schema(choices), "strict": True}
@@ -291,17 +388,13 @@ def read_clip(client, task: ClipTask, video: ClipVideo, st: Optional[Dict] = Non
         "max_output_tokens": int(st["max_output_tokens"]),
         "store": True,  # client reads continue with previous_response_id
     }
-    first = [
-        {
-            "role": "user",
-            "content": [
-                {"type": "input_video_reference", "execution": "client", "video_id": VIDEO_ID},
-                {"type": "input_text", "text": prompt_text(task, video, choices)},
-            ],
-        }
+    content = ([{"type": "input_text", "text": EXAMPLES_INTRO}] + list(examples)) if examples else []
+    content += [
+        {"type": "input_video_reference", "execution": "client", "video_id": VIDEO_ID},
+        {"type": "input_text", "text": clip_text(task, video, choices)},
     ]
     usage = Usage()
-    resp = client.responses.create(input=first, **common)
+    resp = client.responses.create(input=[{"role": "user", "content": content}], **common)
     usage.add(_get(resp, "usage"))
     turns = 1
     while True:
@@ -324,9 +417,8 @@ def read_clip(client, task: ClipTask, video: ClipVideo, st: Optional[Dict] = Non
         data = json.loads(_get(resp, "output_text") or "")
     except json.JSONDecodeError:
         raise ReadingError("the answer is not the JSON asked for") from None
-    system = data.get("system")
-    if system not in choices + [UNCLEAR]:
-        raise ReadingError(f"the answer names a structure outside the list: {system!r}")
+    items = parse_structures(data, choices, video.duration)
+    main = main_structure(items)
     return {
         "clip_id": task.clip_id,
         "match_id": task.match_id,
@@ -334,11 +426,11 @@ def read_clip(client, task: ClipTask, video: ClipVideo, st: Optional[Dict] = Non
         "moment": task.moment,
         "start_file_s": round(task.start_file_s, 3),
         "end_file_s": round(task.end_file_s, 3),
-        "system": lines_of(system),
-        "second_choice": lines_of(data.get("second_choice", NONE)),
+        "system": main["system"],
+        "second_choice": "",
         "confidence": data.get("confidence"),
         "players_seen": data.get("players_seen"),
-        "best_moment_s": data.get("best_moment_s"),
+        "best_moment_s": main["from_s"],
         "reason": str(data.get("reason", "")).strip(),
         "model": st["model"],
         "effort": st["reasoning_effort"],
@@ -353,6 +445,9 @@ def read_clip(client, task: ClipTask, video: ClipVideo, st: Optional[Dict] = Non
         "seconds": round(time.time() - t0, 1),
         "error": "",
         "read_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "structures": json.dumps(items, ensure_ascii=False),
+        "inferred_players": data.get("inferred_players"),
+        "examples": ";".join(example_ids),
     }
 
 
@@ -385,9 +480,16 @@ _WRITE_LOCK = threading.Lock()
 
 
 def save_reading(path: Path, row: Dict) -> None:
+    """Append a row; a file written with fewer columns (an earlier version) gets the new ones first."""
     path = Path(path)
     with _WRITE_LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            with path.open(newline="", encoding="utf-8") as f:
+                header = next(csv.reader(f), [])
+            if header != COLUMNS:
+                old = pd.read_csv(path, dtype=str, keep_default_na=False)
+                old.reindex(columns=COLUMNS, fill_value="").to_csv(path, index=False)
         new = not path.exists()
         with path.open("a", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=COLUMNS)
@@ -396,38 +498,50 @@ def save_reading(path: Path, row: Dict) -> None:
             w.writerow({k: row.get(k, "") for k in COLUMNS})
 
 
-def load_readings(path: Path, successful: bool = True) -> pd.DataFrame:
-    """The latest reading of every clip (the latest successful one by default)."""
+def load_readings(path: Path, successful: bool = True, latest: bool = True) -> pd.DataFrame:
+    """The latest reading of every clip (the latest successful one by default); every row with
+    `latest=False`."""
     path = Path(path)
     if not path.exists():
         return pd.DataFrame(columns=COLUMNS)
-    df = pd.read_csv(path, dtype={"clip_id": str, "system": str, "second_choice": str, "error": str})
+    df = pd.read_csv(path, dtype={"clip_id": str, "system": str, "second_choice": str, "error": str, "prompt": str})
+    df = df.reindex(columns=COLUMNS)
     df["error"] = df["error"].fillna("")
     if successful:
         df = df[df["error"] == ""]
-    return df.drop_duplicates("clip_id", keep="last").reset_index(drop=True)
+    return df.drop_duplicates("clip_id", keep="last").reset_index(drop=True) if latest else df.reset_index(drop=True)
+
+
+def structure_lines(row) -> List[str]:
+    """Lines of every structure of a reading (the main system for readings without structures)."""
+    raw = row.get("structures") if isinstance(row, dict) else row["structures"]
+    try:
+        items = json.loads(raw) if isinstance(raw, str) and raw.strip() else []
+    except json.JSONDecodeError:
+        items = []
+    found = [lines_of(it.get("system", "")) for it in items if isinstance(it, dict)]
+    return found or [lines_of(row["system"])]
 
 
 # ----------------------------------------------------------------------------- comparison with labels
 def evaluate(readings: pd.DataFrame, labels: pd.DataFrame) -> Dict:
     """How often the reading gives the analyst's system, beside the tracking suggestion on the
-    same clips. Systems are compared by their lines ('3-4-1-2 flat' is 3-4-1-2). A clip the analyst
-    found unclear counts apart: did the model also find it unclear?"""
+    same clips. Systems are compared by their lines ('3-4-1-2 flat' is 3-4-1-2). The main structure
+    is the one that holds longest; 'any' also counts a clip where the analyst's system is the other
+    structure the model saw. A clip the analyst found unclear counts apart: did the model too?"""
+    readings = readings.reindex(columns=COLUMNS)
     m = labels.merge(readings, on="clip_id", how="inner", suffixes=("", "_gpt"))
     if m.empty:
         return {"clips": 0}
     lab = m["label"].map(lines_of)
     gpt = m["system"].map(lines_of)
     sug = m["suggested"].map(lines_of)
+    anyof = pd.Series([lab[i] in structure_lines(r) for i, r in m.iterrows()], index=m.index)
     judged = lab != UNCLEAR
 
     def rate(mask_right, mask_all):
-        n = int(mask_all.sum())
-        return {
-            "right": int((mask_right & mask_all).sum()),
-            "of": n,
-            "rate": round(float((mask_right & mask_all).sum()) / n, 3) if n else None,
-        }
+        n, k = int(mask_all.sum()), int((mask_right & mask_all).sum())
+        return {"right": k, "of": n, "rate": round(k / n, 3) if n else None}
 
     by_moment = {}
     for moment, g in m[judged].groupby("moment"):
@@ -447,6 +561,7 @@ def evaluate(readings: pd.DataFrame, labels: pd.DataFrame) -> Dict:
     return {
         "clips": int(len(m)),
         "gpt": rate(gpt == lab, judged),
+        "gpt_any": rate(anyof, judged),
         "gpt_when_it_answers": rate(gpt == lab, answered),
         "tracking": rate(sug == lab, judged),
         "unclear_labels": {"clips": int((~judged).sum()), "gpt_unclear_too": int(((gpt == UNCLEAR) & ~judged).sum())},
@@ -459,12 +574,64 @@ def evaluate(readings: pd.DataFrame, labels: pd.DataFrame) -> Dict:
     }
 
 
+def evaluate_versions(path: Path, labels: pd.DataFrame) -> Dict[str, Dict]:
+    """`evaluate` for each prompt version in the results file (the latest reading of each clip per version)."""
+    rows = load_readings(path, latest=False)
+    out = {}
+    for version, g in rows.groupby("prompt", sort=False):
+        out[str(version)] = evaluate(g.drop_duplicates("clip_id", keep="last"), labels)
+    return out
+
+
+# ----------------------------------------------------------------------------- the analyst's examples
+def folds(labels: pd.DataFrame) -> Dict[str, int]:
+    """Each labelled clip in one of two halves, alternating in time order within each moment (and
+    within the clips found unclear), so that both halves have every moment."""
+    out: Dict[str, int] = {}
+    if labels is None or labels.empty:
+        return out
+    lab = labels.sort_values("start_video_s")
+    group = lab["label"].map(lambda x: UNCLEAR if lines_of(x) == UNCLEAR else None).fillna(lab["moment"])
+    for _, g in lab.groupby(group, sort=True):
+        for i, cid in enumerate(g["clip_id"]):
+            out[str(cid)] = i % 2
+    return out
+
+
+def pick_examples(labels: pd.DataFrame, clip_id: str, n: int) -> pd.DataFrame:
+    """Up to `n` labelled clips as examples for `clip_id`: never the clip itself, and for a labelled
+    clip only clips of the other half; clips with a system taken in turn from each moment (in time
+    order), and one clip found unclear when there is one."""
+    if labels is None or labels.empty or n <= 0:
+        return pd.DataFrame(columns=L.LABEL_COLUMNS)
+    half = folds(labels)
+    pool = labels[labels["clip_id"] != clip_id]
+    if clip_id in half:
+        pool = pool[pool["clip_id"].map(half) != half[clip_id]]
+    pool = pool.sort_values("start_video_s")
+    unclear = pool[pool["label"].map(lines_of) == UNCLEAR]
+    systems = pool[pool["label"].map(lines_of) != UNCLEAR]
+    room = n - (1 if len(unclear) and n > 1 else 0)
+    queues = [list(systems[systems["moment"] == m].index) for m in MOMENTS]
+    queues.append([i for i in systems.index if systems.loc[i, "moment"] not in MOMENTS])
+    picked = []
+    while len(picked) < room and any(queues):
+        for q in queues:
+            if q and len(picked) < room:
+                picked.append(q.pop(0))
+    if len(unclear) and len(picked) < n:
+        picked.append(unclear.index[0])
+    return pool.loc[picked]
+
+
 # ----------------------------------------------------------------------------- clips of a match
 def period_at(md, video_s: float) -> Optional[str]:
     """The period being played at `video_s` (that of the last event at or before it)."""
     ev = md.events[["period", "video_s"]].dropna().sort_values("video_s")
+    if not len(ev):
+        return None
     before = ev[ev["video_s"] <= video_s]
-    return str((before if len(before) else ev).iloc[-1 if len(before) else 0]["period"]) if len(ev) else None
+    return str((before.iloc[-1] if len(before) else ev.iloc[0])["period"])
 
 
 def attacks_right(md, team_id: int, period: Optional[str]) -> Optional[bool]:
@@ -486,8 +653,8 @@ def make_task(md, clip: Dict, extension=(0.0, 0.0)) -> ClipTask:
     team_id = int(clip["team_id"])
     before, after = extension
     start_video, end_video = float(clip["start_video_s"]), float(clip["end_video_s"])
-    start_file = float(clip.get("start_file_s", md.file_time(start_video)))
-    end_file = float(clip.get("end_file_s", md.file_time(end_video)))
+    start_file = float(clip["start_file_s"]) if "start_file_s" in clip else float(md.file_time(start_video))
+    end_file = float(clip["end_file_s"]) if "end_file_s" in clip else float(md.file_time(end_video))
     period = clip.get("period") or period_at(md, start_video)
     n = clip.get("n_players")
     if n is None or (isinstance(n, float) and math.isnan(n)):
@@ -507,15 +674,27 @@ def make_task(md, clip: Dict, extension=(0.0, 0.0)) -> ClipTask:
 
 
 class Reader:
-    """Reads clips of one match with the model: the video, the settings and the results file."""
+    """Reads clips of one match with the model: the video, the settings, the analyst's labels (the
+    examples) and the results file."""
 
-    def __init__(self, md, video: Optional[Path] = None, client=None, st: Optional[Dict] = None):
+    def __init__(
+        self,
+        md,
+        video: Optional[Path] = None,
+        client=None,
+        st: Optional[Dict] = None,
+        labels_file: Optional[Path] = None,
+        examples: bool = True,
+    ):
         self.md = md
         self.st = st or settings()
         self.video = Path(video) if video else (Path(md.video_path) if md.video_path else None)
         self.path = results_path(md.match_id)
+        self.labels_file = Path(labels_file) if labels_file else L.labels_path(md.match_id)
+        self.use_examples = examples and int(self.st["examples_per_request"]) > 0
         self._client = client
         self._source = None
+        self._frames: Dict[Tuple, List[Dict]] = {}
         self._locks: Dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
 
@@ -535,7 +714,7 @@ class Reader:
             self._client = make_client(self.st)
         return self._client
 
-    def clip_video(self, task: ClipTask) -> ClipVideo:
+    def _video(self, task: ClipTask, max_frames: int, max_fps: float) -> ClipVideo:
         if self._source is None:
             w, h, fps = probe(self.video, self.st["ffmpeg_timeout_s"])
             self._source = ((w, h), fps)
@@ -547,11 +726,50 @@ class Reader:
             size,
             fps,
             int(self.st["frame_max_width"]),
-            int(self.st["max_frames_per_clip"]),
-            float(self.st["max_fps"]),
+            int(max_frames),
+            float(max_fps),
             int(self.st["jpeg_quality"]),
             float(self.st["ffmpeg_timeout_s"]),
         )
+
+    def clip_video(self, task: ClipTask) -> ClipVideo:
+        return self._video(task, self.st["max_frames_per_clip"], self.st["max_fps"])
+
+    def example_items(self, clip_id: str) -> Tuple[List[Dict], Tuple[str, ...]]:
+        """Input items showing the analyst's readings of other clips (text and frames), and their ids."""
+        if not self.use_examples:
+            return [], ()
+        labels = L.load_labels(self.labels_file)
+        chosen = pick_examples(labels, clip_id, int(self.st["examples_per_request"]))
+        if chosen.empty:
+            return [], ()
+        ext = L.load_extensions(L.extensions_path(self.md.match_id))
+        items, ids = [], []
+        k = int(self.st["example_frames"])
+        for i, row in enumerate(chosen.to_dict("records"), 1):
+            task = self.task(row, ext.get(row["clip_id"], (0.0, 0.0)))
+            key = (task.clip_id, task.start_file_s, task.end_file_s)
+            with self._guard:
+                frames = self._frames.get(key)
+            if frames is None:
+                video = self._video(task, k, math.inf)
+                d = video.duration
+                got = video.read(d / (2 * k), d, k / d)
+                frames = got["frames"] if isinstance(got, dict) else []
+                with self._guard:
+                    self._frames[key] = frames
+            if not frames:
+                continue
+            times = [f["timestamp_seconds"] for f in frames]
+            items.append(
+                {
+                    "type": "input_text",
+                    "text": example_text(i, task, row["label"], times, round(task.end_file_s - task.start_file_s, 1)),
+                }
+            )
+            items += [{"type": "input_image", "detail": "high", "image_url": f["image_url"]} for f in frames]
+            ids.append(task.clip_id)
+        return items, tuple(ids)
 
     def read(self, task: ClipTask) -> Dict:
         """Read one clip, append the row (a failed reading too) and return it."""
@@ -559,7 +777,8 @@ class Reader:
             lock = self._locks.setdefault(task.clip_id, threading.Lock())
         with lock:
             try:
-                row = read_clip(self.client(), task, self.clip_video(task), self.st)
+                examples, ids = self.example_items(task.clip_id)
+                row = read_clip(self.client(), task, self.clip_video(task), self.st, examples, ids)
             except GptUnavailable:
                 raise
             except Exception as e:  # noqa: BLE001 (API, network and model errors are kept in the file)
@@ -599,22 +818,31 @@ def check(client=None, st: Optional[Dict] = None) -> str:
     return str(_get(client.models.retrieve(st["model"]), "id"))
 
 
-def estimate(n_clips: int, seconds: float, st: Dict, measured: Optional[pd.Series] = None) -> Dict:
-    """Expected cost of reading `n_clips` clips of `seconds` in all: from earlier readings with the
-    same model when there are some, else from the frame budget (frames of the largest size, each
-    sent about twice over the requests, plus the answer)."""
-    measured = pd.to_numeric(measured, errors="coerce").dropna() if measured is not None else pd.Series(dtype=float)
-    if len(measured):
-        per_clip = float(measured.mean())
-        return {
-            "per_clip": round(per_clip, 3),
-            "total": round(per_clip * n_clips, 2),
-            "basis": f"mean of {len(measured)} earlier readings",
-        }
+def frame_tokens(st: Dict) -> float:
+    """Input tokens of one frame at the largest size (16:9), for estimates."""
     width = int(st["frame_max_width"])
-    mp = width * (width * 9 / 16) / 1e6
+    return width * (width * 9 / 16) / 1e6 * float(st["frame_tokens_per_megapixel"])
+
+
+def estimate(
+    n_clips: int,
+    seconds: float,
+    st: Dict,
+    measured: Optional[pd.Series] = None,
+    extra_frames_per_clip: float = 0.0,
+) -> Dict:
+    """Expected cost of reading `n_clips` clips of `seconds` in all. From earlier readings when there
+    are some (plus `extra_frames_per_clip`, e.g. example frames those readings did not have, each
+    sent about twice over the requests and counted at the full input price); else from the frame
+    budget (frames of the largest size, each sent about twice, plus the answer)."""
+    measured = pd.to_numeric(measured, errors="coerce").dropna() if measured is not None else pd.Series(dtype=float)
+    extra = 2 * extra_frames_per_clip * frame_tokens(st) * st["price_input_per_m"] / 1e6
+    if len(measured):
+        per_clip = float(measured.mean()) + extra
+        basis = f"mean of {len(measured)} earlier readings" + (" plus the example frames" if extra else "")
+        return {"per_clip": round(per_clip, 3), "total": round(per_clip * n_clips, 2), "basis": basis}
     frames = min(float(st["max_frames_per_clip"]) * n_clips, seconds * float(st["max_fps"]))
-    tokens_in = frames * mp * float(st["frame_tokens_per_megapixel"]) * 2
+    tokens_in = frames * frame_tokens(st) * 2
     tokens_out = n_clips * float(st["max_output_tokens"]) / 4
-    total = (tokens_in * st["price_input_per_m"] + tokens_out * st["price_output_per_m"]) / 1e6
+    total = (tokens_in * st["price_input_per_m"] + tokens_out * st["price_output_per_m"]) / 1e6 + extra * n_clips
     return {"per_clip": round(total / max(1, n_clips), 3), "total": round(total, 2), "basis": "frame budget (rough)"}

@@ -100,17 +100,38 @@ class ReviewApp:
 
         clip = self.clips.loc[row["clip_id"]]
         names = [s["name"] for s in self.systems[int(clip["n_players"])]]
-        system = str(row["system"])
-        same = [k for k in names if G.lines_of(k) == system]
         num = lambda v: None if pd.isna(pd.to_numeric(v, errors="coerce")) else float(v)  # noqa: E731
+
+        def name_of(system: str):
+            same = [k for k in names if G.lines_of(k) == system]
+            return system if system in names else (same[0] if same else None)
+
+        try:
+            items = json.loads(row.get("structures") or "[]") if isinstance(row.get("structures"), str) else []
+        except ValueError:
+            items = []
+        if not items:  # readings made before structures were asked for
+            items = [{"system": str(row["system"]), "from_s": None, "to_s": None, "note": ""}]
+        system = str(row["system"])
         return {
             "system": system,
             "display": G.display(system),
-            "name": system if system in names else (same[0] if same else None),
-            "second_choice": G.display(str(row.get("second_choice") or G.NONE)),
+            "name": name_of(system),
+            "structures": [
+                {
+                    "system": str(it["system"]),
+                    "display": G.display(str(it["system"])),
+                    "name": name_of(str(it["system"])),
+                    "from_s": num(it.get("from_s")),
+                    "to_s": num(it.get("to_s")),
+                    "note": str(it.get("note") or ""),
+                }
+                for it in items
+            ],
             "confidence": num(row.get("confidence")),
             "players_seen": num(row.get("players_seen")),
-            "best_moment_s": num(row.get("best_moment_s")),
+            "inferred_players": num(row.get("inferred_players")),
+            "examples": len([x for x in str(row.get("examples") or "").split(";") if x and x != "nan"]),
             "reason": str(row.get("reason") or ""),
             "model": str(row.get("model") or ""),
             "cost_usd": num(row.get("cost_usd")),
@@ -439,7 +460,7 @@ def serve(
         md.label,
         rules=str(md.set_piece_rules),
         extensions_file=L.extensions_path(md.match_id),
-        gpt=Reader(md, video),
+        gpt=Reader(md, video, labels_file=labels_file),
     )
     server = make_server(app, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"

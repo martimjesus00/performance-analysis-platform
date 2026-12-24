@@ -122,7 +122,7 @@
     "max_extend_s": 30.0
   },
   "gpt": {
-    "_comment": "System of a clip read from the video by an OpenAI model (pap.video.gpt, D-020): the model watches the clip through the Responses API video_read tool (client execution: frames are cut on this computer and sent with the requests; no file is uploaded). Budgets cap what one clip can cost; prices are the model's standard rates per million tokens (December 2026), used only to estimate what a reading cost.",
+    "_comment": "System of a clip read from the video by an OpenAI model (pap.video.gpt, D-020): the model watches the clip through the Responses API video_read tool (client execution: frames are cut on this computer and sent with the requests; no file is uploaded). Budgets cap what one clip can cost; prices are the model's standard rates per million tokens (December 2026), used only to estimate what a reading cost. The analyst's labelled clips go first as examples of his criterion (examples_per_request clips, example_frames frames each), never the clip being read.",
     "model": "gpt-6.3-astra",
     "reasoning_effort": "medium",
     "max_frames_per_clip": 24,
@@ -135,6 +135,8 @@
     "max_retries": 2,
     "workers": 3,
     "ffmpeg_timeout_s": 120,
+    "examples_per_request": 6,
+    "example_frames": 3,
     "price_input_per_m": 8.0,
     "price_cached_input_per_m": 0.4,
     "price_output_per_m": 40.0,
