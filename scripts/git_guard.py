@@ -9,7 +9,8 @@ They refuse:
    settings, .env, outputs/, data files and media;
 2. new files that .gitignore excludes (they can only arrive through a forced add);
 3. text matching a protected term listed one per line in private/leak_terms.txt (git-ignored and
-   optional; lines starting with # are comments), in staged lines, commit messages and pushed commits.
+   optional; lines starting with # are comments), in staged lines, commit messages and pushed commits;
+4. text that looks like an API key (OpenAI keys start with sk-), in the same places.
 
 The Claude Code PreToolUse hook is the first line of defence; these hooks also cover manual git use.
 """
@@ -27,6 +28,7 @@ NEVER_RE = re.compile(
     re.IGNORECASE,
 )
 DATA_RE = re.compile(r"^data/(raw|video|processed|cache)/(?!(README\.md|\.gitkeep)$)")
+KEY_RE = re.compile(r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}")  # OpenAI API keys
 HOOKS = ("pre-commit", "commit-msg", "pre-push")
 MARK = "installed by scripts/git_guard.py"
 ZERO = "0" * 40
@@ -91,6 +93,9 @@ def problems_in(paths: list, text: str, where: str, terms: list, added: tuple = 
     n = term_hits(text, terms)
     if n:
         out.append(f"{where}: matches {n} protected term(s) from private/leak_terms.txt")
+    keys = len(KEY_RE.findall(text))
+    if keys:
+        out.append(f"{where}: contains {keys} string(s) that look like an API key (keys belong in .env only)")
     return out
 
 

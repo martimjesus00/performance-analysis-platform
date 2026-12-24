@@ -26,6 +26,7 @@ the complete tool, where the video analysis is being added.
 | Phase 1.4 Lines drawn on the broadcast image: semi-automatic calibration from picked landmarks | done, review pending |
 | Phase 1.4 Automatic calibration of every frame (PnLCalib, tested) | awaiting the owner's choice of where it runs |
 | Clip review tool: clips by moment with the suggested system, corrected by the analyst | done, review pending |
+| GPT reading of each clip's system from the video (GPT-6.3 Astra), compared with the analyst's labels | done, first results pending |
 | The match cut into the moments of the game (organised attack and defence, transitions, set pieces), with or without tracking | done |
 | Phase 1, offensive phase: build-up, progression and finishing analyses, report | next |
 
@@ -62,6 +63,9 @@ Optional ClickHouse event store: `cp .env.example .env`, fill in a read-only acc
 database and the table names (`.env` is never committed). The Claude Code MCP server for it
 also needs `uv`.
 
+Optional GPT reading of clips (OpenAI API, paid per use): `bash scripts/set_openai_key.sh` saves the
+key in `.env` without showing it; `.venv/bin/python -m pap.cli gpt-check` checks it with a free call.
+
 ## Everyday commands
 
 Commands that read a match need its licensed files in place (see the manifest).
@@ -73,6 +77,8 @@ Commands that read a match need its licensed files in place (see the manifest).
 | Files and checksums of a match | `.venv/bin/python -m pap.cli manifest-check 5828004 --hash` |
 | Sportscode XML timeline of events | `.venv/bin/python -m pap.cli clips 5828004 --team Spain --type shot` |
 | The match cut into the moments of the game: Sportscode timeline and a page to browse | `.venv/bin/python -m pap.cli parts 5828004` |
+| Review page of the clips, with the suggested system to confirm or correct (and GPT's reading) | `.venv/bin/python -m pap.cli review 5828004` |
+| GPT reads the labelled clips and is compared with the labels (asks before spending) | `.venv/bin/python -m pap.cli gpt-systems 5828004` |
 | Check the Claude Code setup | `.venv/bin/python scripts/check_claude_config.py` |
 
 ## Built to work with Claude Code

@@ -134,6 +134,24 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "extend_step_s": (NUM, "each click on a clip's extend buttons adds this much before or after it (s)"),
         "max_extend_s": (NUM, "a clip can be extended by at most this much on each side (s)"),
     },
+    "gpt": {
+        "model": (str, "OpenAI model that reads the system of a clip from the video (D-020)"),
+        "reasoning_effort": (str, "reasoning effort asked of the model: low, medium, high, xhigh or max"),
+        "max_frames_per_clip": (int, "frames the model may read from one clip at most"),
+        "max_fps": (NUM, "highest frame rate the model may ask for (frames per second)"),
+        "frame_max_width": (int, "the clip is shown to the model at most this wide (pixels; caps each frame's cost)"),
+        "jpeg_quality": (int, "ffmpeg JPEG quality of the frames sent (2 best, 31 worst)"),
+        "max_turns": (int, "requests per clip at most (the model asks for frames between them)"),
+        "max_output_tokens": (int, "tokens the model may write per request, reasoning included"),
+        "timeout_s": (NUM, "timeout of one API request (s)"),
+        "max_retries": (int, "retries of a failed API request"),
+        "workers": (int, "clips read at the same time"),
+        "ffmpeg_timeout_s": (NUM, "timeout of one ffmpeg run that cuts frames (s)"),
+        "price_input_per_m": (NUM, "USD per million input tokens (cost estimate only)"),
+        "price_cached_input_per_m": (NUM, "USD per million cached input tokens (cost estimate only)"),
+        "price_output_per_m": (NUM, "USD per million output tokens, reasoning included (cost estimate only)"),
+        "frame_tokens_per_megapixel": (NUM, "input tokens of one frame per megapixel (estimate before any reading)"),
+    },
     "parts": {
         "grid_hz": (NUM, "the match is read this many times per second to cut it into parts"),
         "min_seconds": (NUM, "shorter parts are dropped (s)"),
@@ -177,6 +195,20 @@ class ConfigError(ValueError):
 
 # Relations between keys that must hold: (section, key, test on the whole settings, message).
 CHECKS = [
+    (
+        "gpt",
+        "reasoning_effort",
+        lambda st: st["gpt"]["reasoning_effort"] in ("low", "medium", "high", "xhigh", "max"),
+        "must be low, medium, high, xhigh or max",
+    ),
+    (
+        "gpt",
+        "max_frames_per_clip",
+        lambda st: (
+            st["gpt"]["max_frames_per_clip"] > 0 and st["gpt"]["max_fps"] > 0 and st["gpt"]["frame_max_width"] >= 64
+        ),
+        "with max_fps must be above 0 (and frame_max_width at least 64)",
+    ),
     (
         "channels",
         "lanes_m",

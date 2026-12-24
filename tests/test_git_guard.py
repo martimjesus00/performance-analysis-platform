@@ -63,6 +63,19 @@ def test_protected_terms_are_refused_in_content_and_in_the_message(repo):
     assert git("commit", "-m", "generic notes").returncode == 0
 
 
+def test_api_keys_are_refused_in_content_and_in_the_message(repo):
+    path, git = repo
+    key = "sk-" + "proj-" + "Zx9" * 12  # built here so that this file holds no key-like string
+    (path / "client.py").write_text(f'KEY = "{key}"\n', encoding="utf-8")
+    git("add", "client.py", check=True)
+    done = git("commit", "-m", "client")
+    assert done.returncode != 0 and "look like an API key" in done.stderr and key not in done.stderr
+    (path / "client.py").write_text('KEY = os.environ["OPENAI_API_KEY"]  # sk-… masked in messages\n', encoding="utf-8")
+    git("add", "client.py", check=True)
+    assert git("commit", "-m", f"client with {key}").returncode != 0
+    assert git("commit", "-m", "client").returncode == 0
+
+
 def test_push_of_a_commit_with_raw_data_is_refused(repo, tmp_path_factory):
     path, git = repo
     remote = tmp_path_factory.mktemp("remote")

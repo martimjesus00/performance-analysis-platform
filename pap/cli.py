@@ -313,6 +313,129 @@ def cmd_review(args) -> int:
     return 0
 
 
+def cmd_gpt_check(args) -> int:
+    """Check, with a free call, that the OpenAI key works and the reading model is open to it."""
+    from pap.video import gpt as G
+
+    try:
+        model = G.check()
+    except G.GptUnavailable as e:
+        print(f"STOPPED: {e}")
+        return 1
+    except Exception as e:  # noqa: BLE001 (the API's own message, key masked)
+        print(f"STOPPED: OpenAI answered: {G.safe(e)}")
+        return 1
+    print(f"OpenAI key works · {model} is available to this account")
+    return 0
+
+
+def _gpt_report_lines(rep: dict) -> List[str]:
+    from pap.video.gpt import display
+
+    def r(x):
+        return f"{x['right']} of {x['of']} ({round(100 * x['rate'])}%)" if x and x.get("of") else "no clips"
+
+    if not rep.get("clips"):
+        return ["No labelled clip has a GPT reading yet."]
+    out = [
+        f"GPT right in {r(rep['gpt'])} labelled clips · when it names a system: {r(rep['gpt_when_it_answers'])}"
+        f" · tracking suggestion on the same clips: {r(rep['tracking'])}",
+        " | ".join(
+            f"{m.replace('_', '-')}: GPT {v['gpt']['right']}/{v['gpt']['of']}, tracking {v['tracking']['right']}/{v['tracking']['of']}"
+            for m, v in rep["by_moment"].items()
+        ),
+        f"Clips you found impossible to identify: {rep['unclear_labels']['clips']}, GPT also unclear in "
+        f"{rep['unclear_labels']['gpt_unclear_too']}; GPT unclear where you saw a system: {rep['gpt_unclear_on_labelled_systems']}",
+    ]
+    if rep["confusions"]:
+        out.append(
+            "Mix-ups (yours -> GPT): "
+            + ", ".join(f"{c['label']} -> {display(c['gpt'])} x{c['clips']}" for c in rep["confusions"])
+        )
+    out.append(
+        f"Estimated cost of these readings: ${rep['cost_usd']:.2f} (list prices; the OpenAI dashboard has the billed amount)"
+    )
+    return out
+
+
+def cmd_gpt_systems(args) -> int:
+    """GPT reads the system of clips from the video (labelled clips by default) and the readings are
+    compared with the analyst's labels and with the tracking suggestion."""
+    from pap.io.load import load_match
+    from pap.review import labels as L
+    from pap.video import gpt as G
+
+    st = G.settings()
+    if args.effort:
+        st["reasoning_effort"] = args.effort
+    labels = L.load_labels(L.labels_path(args.match_id))
+    report_path = config.DATA_DIR / "labels" / f"{args.match_id}_gpt_report.json"
+    if not args.report:
+        md = load_match(args.match_id, tracking=args.clips == "all")
+        reader = G.Reader(md, Path(args.video) if args.video else None, st=st)
+        why = reader.unavailable()
+        if why:
+            print(f"STOPPED: {why}")
+            return 1
+        if args.clips == "all":
+            from pap.analysis.clips import match_clips
+
+            rows = match_clips(md).to_dict("records")
+        else:
+            rows = labels.to_dict("records")
+        if args.clip:
+            rows = [r for r in rows if r["clip_id"] in set(args.clip)]
+        done = G.load_readings(reader.path)
+        same = done[(done["model"] == st["model"]) & (done["prompt"] == G.PROMPT_VERSION)]
+        if not args.redo:
+            rows = [r for r in rows if r["clip_id"] not in set(same["clip_id"])]
+        rows = rows[: args.limit] if args.limit else rows
+        if rows:
+            ext = L.load_extensions(L.extensions_path(md.match_id))
+            tasks = [reader.task(r, ext.get(r["clip_id"], (0.0, 0.0))) for r in rows]
+            seconds = sum(t.end_file_s - t.start_file_s for t in tasks)
+            est = G.estimate(len(tasks), seconds, st, same["cost_usd"] if len(same) else None)
+            print(
+                f"{len(tasks)} clips ({seconds:.0f} s of video) for {st['model']}, {st['reasoning_effort']} effort: "
+                f"about ${est['total']:.2f} (${est['per_clip']:.2f} a clip; {est['basis']})."
+            )
+            if not args.yes and input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes", "s", "sim"):
+                print("Nothing read.")
+                return 0
+            label_of = {r["clip_id"]: r.get("label") for r in labels.to_dict("records")}
+
+            def progress(i, row):
+                head = f"[{i}/{len(tasks)}] {md.team_name(int(row['team_id']))} {row['moment'].replace('_', '-')}"
+                if row.get("error"):
+                    print(f"{head}: not read, {row['error']}")
+                    return
+                lab = label_of.get(row["clip_id"])
+                mark = "" if lab is None else (" ✓" if G.lines_of(lab) == G.lines_of(row["system"]) else " ✗")
+                yours = "" if lab is None else f" · yours {G.display(G.lines_of(lab))}{mark}"
+                print(
+                    f"{head}: GPT {G.display(row['system'])} ({round(100 * float(row['confidence']))}% sure){yours}"
+                    f" · {row['frames_read']} frames · ${float(row['cost_usd']):.2f}"
+                )
+
+            out = reader.read_many(tasks, progress)
+            failed = [r for r in out if r.get("error")]
+            spent = sum(float(r["cost_usd"] or 0) for r in out if not r.get("error"))
+            print(
+                f"Read {len(out) - len(failed)} of {len(out)} clips · about ${spent:.2f}"
+                + (f" · {len(failed)} failed" if failed else "")
+            )
+        else:
+            print(
+                "Nothing to read: those clips already have a reading with this model and prompt (--redo reads again)."
+            )
+    rep = G.evaluate(G.load_readings(G.results_path(args.match_id)), labels)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    print("\n".join(_gpt_report_lines(rep)))
+    print(f"Readings: {G.results_path(args.match_id)} · report: {report_path}")
+    return 0
+
+
 def cmd_clips(args) -> int:
     from pap.io.load import load_match
     from pap.io.manifest import find_manifest
@@ -406,6 +529,27 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--all", action="store_true", help="offer every clip, in video order")
     r.add_argument("--labels", help="labels file (default data/labels/<match>_systems.csv)")
     r.set_defaults(func=cmd_review)
+
+    g = sub.add_parser("gpt-check", help="check that the OpenAI key in .env works (a free call)")
+    g.set_defaults(func=cmd_gpt_check)
+    g = sub.add_parser(
+        "gpt-systems",
+        help="GPT reads the system of clips from the video (uses OpenAI credit) and is compared with your labels",
+    )
+    g.add_argument("match_id", type=int)
+    g.add_argument("--clips", choices=("labelled", "all"), default="labelled", help="which clips (default: labelled)")
+    g.add_argument("--clip", action="append", help="only this clip id (repeat for more)")
+    g.add_argument("--limit", type=int, help="read at most this many clips")
+    g.add_argument("--redo", action="store_true", help="read again clips read before with the same model and prompt")
+    g.add_argument(
+        "--effort", choices=("low", "medium", "high", "xhigh", "max"), help="reasoning effort (default: settings)"
+    )
+    g.add_argument("--video", help="the match video, if it is not in data/video/<match>/")
+    g.add_argument("--yes", action="store_true", help="do not ask before reading")
+    g.add_argument(
+        "--report", action="store_true", help="only compare the readings so far with the labels (no API calls)"
+    )
+    g.set_defaults(func=cmd_gpt_systems)
 
     b = sub.add_parser("broadcast", help="formation lines drawn on the broadcast frame at one video-file time, as PNG")
     b.add_argument("match_id", type=int, nargs="?")

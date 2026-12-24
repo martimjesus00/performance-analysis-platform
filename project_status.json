@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-24",
   "phase": "Phase 1 - offensive phase",
   "stage": "Stage 5 (Phase 1) in progress: 1.1 set pieces, 1.2 formations and 1.3 tactical view done and reviewed; 1.4 broadcast lines in progress; clip review tool implemented",
   "current_task": "Independent review of the broadcast lines and the clip review tool; owner labels clips to tune the formation detection",
@@ -103,6 +103,11 @@
       "status": "implemented",
       "evidence": "tests/test_review.py",
       "phase": 1
+    },
+    "gpt_reading": {
+      "status": "implemented (first run on the owner's labelled clips pending)",
+      "evidence": "tests/test_gpt_video.py (fake OpenAI client with the SDK's own items; frames from ffmpeg)",
+      "phase": 1
     }
   },
   "data": {
@@ -134,6 +139,7 @@
     "D-016": "transition = first 10 s of every possession won in open play (owner's rule); kick-offs (not tagged by Wyscout) are restarts; reference values updated",
     "D-017": "the match cut into the moments of the game (parts): timeline + page, events alone or with tracking; private manifests for club matches",
     "D-018": "a penalty without a Wyscout possession (straight out of play) is a pseudo-possession of the kicking team, like a lone goal kick",
-    "D-019": "matchcut: the match cut published as a tool of its own (github.com/martimjesus00/matchcut); the platform keeps the same parts and stays the final tool"
+    "D-019": "matchcut: the match cut published as a tool of its own (github.com/martimjesus00/matchcut); the platform keeps the same parts and stays the final tool",
+    "D-020": "GPT-6.3 Astra reads each clip's system from the video (client-side video_read, frame budget), compared with the owner's labels and the tracking suggestion; key only in .env"
   }
 }

@@ -9,3 +9,5 @@ matplotlib>=3.7  # tactical views (also required by mplsoccer)
 pillow>=9  # broadcast frames (also required by matplotlib)
 unravelsports==1.2.1  # EFPI formation templates (MPL-2.0)
 mplsoccer==1.8.1  # formation templates used by unravelsports (MIT)
+openai>=3.76  # GPT reading of a clip's system from the video (pap.video.gpt, D-020)
+imageio-ffmpeg>=0.5  # ffmpeg for the frames sent to GPT when ffmpeg is not on the PATH

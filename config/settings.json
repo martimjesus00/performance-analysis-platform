@@ -121,6 +121,25 @@
     "extend_step_s": 2.0,
     "max_extend_s": 30.0
   },
+  "gpt": {
+    "_comment": "System of a clip read from the video by an OpenAI model (pap.video.gpt, D-020): the model watches the clip through the Responses API video_read tool (client execution: frames are cut on this computer and sent with the requests; no file is uploaded). Budgets cap what one clip can cost; prices are the model's standard rates per million tokens (December 2026), used only to estimate what a reading cost.",
+    "model": "gpt-6.3-astra",
+    "reasoning_effort": "medium",
+    "max_frames_per_clip": 24,
+    "max_fps": 4,
+    "frame_max_width": 1024,
+    "jpeg_quality": 4,
+    "max_turns": 10,
+    "max_output_tokens": 16000,
+    "timeout_s": 300,
+    "max_retries": 2,
+    "workers": 3,
+    "ffmpeg_timeout_s": 120,
+    "price_input_per_m": 8.0,
+    "price_cached_input_per_m": 0.4,
+    "price_output_per_m": 40.0,
+    "frame_tokens_per_megapixel": 1218
+  },
   "parts": {
     "_comment": "The match cut into the moments of the game for both teams (pap.analysis.parts): organised attack and defence (with the ball's third), attacking and defensive transitions, set pieces for and against. Works from the events alone; the tracking, when there is one, places the ball.",
     "grid_hz": 5,

@@ -50,8 +50,10 @@ class ReviewApp:
         title: str,
         rules: str = "",
         extensions_file: Optional[Path] = None,
+        gpt=None,
     ):
         self.clips = clips.set_index("clip_id", drop=False)
+        self.gpt = gpt  # pap.video.gpt.Reader (or None): reads a clip's system from the video
         self.rules = rules
         self.labels_file = Path(labels_file)
         self.extensions_file = (
@@ -88,8 +90,60 @@ class ReviewApp:
             "systems": {str(n): s for n, s in self.systems.items()},
             "display": {s["name"]: s["display"] for v in self.systems.values() for s in v},
             "summary": self.summary(),
+            "gpt": self.gpt_payload(labels),
             **_extension_payload(self.extensions_file, self.clips.index),
         }
+
+    def gpt_reading(self, row: Dict) -> Dict:
+        """A reading as the page shows it, with the system's name in the clip's list (to pick it)."""
+        from pap.video import gpt as G
+
+        clip = self.clips.loc[row["clip_id"]]
+        names = [s["name"] for s in self.systems[int(clip["n_players"])]]
+        system = str(row["system"])
+        same = [k for k in names if G.lines_of(k) == system]
+        num = lambda v: None if pd.isna(pd.to_numeric(v, errors="coerce")) else float(v)  # noqa: E731
+        return {
+            "system": system,
+            "display": G.display(system),
+            "name": system if system in names else (same[0] if same else None),
+            "second_choice": G.display(str(row.get("second_choice") or G.NONE)),
+            "confidence": num(row.get("confidence")),
+            "players_seen": num(row.get("players_seen")),
+            "best_moment_s": num(row.get("best_moment_s")),
+            "reason": str(row.get("reason") or ""),
+            "model": str(row.get("model") or ""),
+            "cost_usd": num(row.get("cost_usd")),
+            "read_at": str(row.get("read_at") or ""),
+        }
+
+    def gpt_payload(self, labels: pd.DataFrame) -> Dict:
+        if self.gpt is None:
+            return {"available": False, "why": "not set up", "readings": {}, "summary": {}}
+        from pap.video import gpt as G
+
+        readings = G.load_readings(self.gpt.path)
+        readings = readings[readings["clip_id"].isin(self.clips.index)]
+        why = self.gpt.unavailable()
+        return {
+            "available": why is None,
+            "why": why or "",
+            "model": self.gpt.st["model"],
+            "readings": {r["clip_id"]: self.gpt_reading(r) for r in readings.to_dict("records")},
+            "summary": G.evaluate(readings, labels),
+        }
+
+    def gpt_read(self, clip_id: str) -> Dict:
+        """GPT watches one clip (its window with the analyst's extension) and names the system."""
+        if clip_id not in self.clips.index:
+            raise ValueError("unknown clip")
+        if self.gpt is None or self.gpt.unavailable():
+            raise ValueError(f"GPT is off: {self.gpt.unavailable() if self.gpt else 'not set up'}")
+        ext = L.load_extensions(self.extensions_file).get(clip_id, (0.0, 0.0))
+        row = self.gpt.read(self.gpt.task(self.clips.loc[clip_id].to_dict(), ext))
+        if row.get("error"):
+            raise RuntimeError(row["error"])
+        return {"ok": True, "reading": self.gpt_reading(row), "gpt_summary": self.gpt_summary()}
 
     def extend(self, clip_id: str, before_s: float, after_s: float) -> Dict:
         if clip_id not in self.clips.index:
@@ -117,7 +171,16 @@ class ReviewApp:
         with self.lock:
             row = L.save_label(self.labels_file, clip, label, rules=self.rules)
             summary = self.summary()
-        return {"ok": True, "status": row["status"], "summary": summary}
+        return {"ok": True, "status": row["status"], "summary": summary, "gpt_summary": self.gpt_summary()}
+
+    def gpt_summary(self) -> Dict:
+        """GPT readings against the labels of the current clips (empty without a reader)."""
+        if self.gpt is None:
+            return {}
+        from pap.video import gpt as G
+
+        labels = L.load_labels(self.labels_file)
+        return G.evaluate(G.load_readings(self.gpt.path), labels[labels["clip_id"].isin(self.clips.index)])
 
 
 def _extension_payload(path: Optional[Path], ids) -> Dict:
@@ -253,8 +316,10 @@ def _handler(app):
             raw = self.rfile.read(length)  # always read, so the connection stays usable
             if not self._local():
                 return
-            if self.path not in ("/api/label", "/api/extend") or self.headers.get(CLIENT_HEADER) != "1":
+            if self.path not in ("/api/label", "/api/extend", "/api/gpt") or self.headers.get(CLIENT_HEADER) != "1":
                 return self._json(403, {"error": "forbidden"})
+            if self.path == "/api/gpt":
+                return self._gpt(raw)
             try:
                 body = json.loads(raw)
                 if self.path == "/api/label":
@@ -263,6 +328,23 @@ def _handler(app):
                     self._json(200, app.extend(str(body["clip_id"]), float(body["before_s"]), float(body["after_s"])))
             except (ValueError, KeyError, TypeError) as e:
                 self._json(400, {"error": str(e)})
+
+        def _gpt(self, raw: bytes) -> None:
+            from pap.video.gpt import safe
+
+            try:
+                clip_id = str(json.loads(raw)["clip_id"])
+            except (ValueError, KeyError, TypeError):
+                return self._json(400, {"error": "bad request"})
+            gpt_read = getattr(app, "gpt_read", None)
+            if gpt_read is None:
+                return self._json(400, {"error": "this page has no GPT reading"})
+            try:
+                self._json(200, gpt_read(clip_id))
+            except ValueError as e:
+                self._json(400, {"error": safe(e)})
+            except Exception as e:  # noqa: BLE001 (the API's own errors, shown on the page)
+                self._json(502, {"error": safe(e)})
 
         @staticmethod
         def _range(header: Optional[str], size: int):
@@ -348,6 +430,8 @@ def serve(
     n = config.get("clips", "review_per_match") if per_match is None else per_match
     if n:
         clips = review_sample(clips, n, seed=md.match_id, keep=L.load_labels(labels_file)["clip_id"])
+    from pap.video.gpt import Reader
+
     app = ReviewApp(
         clips,
         labels_file,
@@ -355,12 +439,17 @@ def serve(
         md.label,
         rules=str(md.set_piece_rules),
         extensions_file=L.extensions_path(md.match_id),
+        gpt=Reader(md, video),
     )
     server = make_server(app, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"{len(clips)} clips · labels in {app.labels_file} · open {url} · stop with Ctrl+C")
     if not app.payload()["video"]:
         print("No video file for this match: the clips are listed without playback.")
+    why = app.gpt.unavailable()
+    print(
+        f"GPT reading: {'off, ' + why if why else 'on (' + app.gpt.st['model'] + '; each reading uses OpenAI credit)'}"
+    )
     if open_browser:
         webbrowser.open(url)
     try:

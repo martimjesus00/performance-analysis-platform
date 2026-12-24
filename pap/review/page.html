@@ -37,6 +37,10 @@
   .suggest { padding: 10px 12px 4px; }
   .suggest b { font-size: 18px; }
   .why { color: var(--mute); font-size: 12px; }
+  .gpt { padding: 6px 12px 0; display: flex; flex-direction: column; gap: 4px; }
+  .gpt .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .gpt b { font-size: 16px; }
+  .gpt button { font-size: 12px; padding: 3px 8px; }
   .act { padding: 8px 12px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .act select { flex: 1; min-width: 160px; }
   .status { font-size: 12px; font-weight: 600; }
@@ -96,7 +100,54 @@ function visible() {
 function showSummary(s) {
   const right = s.agreement === null ? "" : ` · suggestion right in ${s.confirmed} of ${s.confirmed + s.corrected} (${pct(s.agreement)})`;
   const earlier = s.earlier ? ` · ${s.earlier} earlier labels kept (clips cut before)` : "";
-  document.getElementById("summary").textContent = `Reviewed ${s.reviewed} of ${data.clips.length}${right}${earlier}`;
+  const g = data.gpt && data.gpt.summary && data.gpt.summary.gpt;
+  const gpt = g && g.of ? ` · GPT right in ${g.right} of ${g.of}` : "";
+  document.getElementById("summary").textContent = `Reviewed ${s.reviewed} of ${data.clips.length}${right}${gpt}${earlier}`;
+}
+function gptBlock(clip, sel) {  // GPT's reading of the clip, and a button to ask for one
+  const g = el("div", { class: "gpt" });
+  const show = (r, note) => {
+    g.replaceChildren();
+    const head = el("div", { class: "head" }, "GPT reading ");
+    if (r) {
+      head.append(el("b", {}, r.system === "unclear" ? "Impossible to identify" : r.display));
+      if (r.name) {
+        const pick = el("button", { title: "Select GPT's system in the list below (then Save choice)" }, "Pick");
+        pick.onclick = () => { sel.value = r.name; };
+        head.append(pick);
+      }
+    } else {
+      head.append(el("span", { class: "why" }, data.gpt.available ? "not read yet" : `off: ${data.gpt.why}`));
+    }
+    const ask = el("button", { title: "GPT watches this clip and names the system (uses OpenAI credit)" },
+      r ? "Ask again" : "Ask GPT");
+    ask.disabled = !data.gpt.available;
+    ask.onclick = async () => {
+      ask.disabled = true; ask.textContent = "GPT is watching the clip…";
+      try {
+        const resp = await fetch("/api/gpt", { method: "POST", headers: { "Content-Type": "application/json", "X-PAP-Review": "1" },
+          body: JSON.stringify({ clip_id: clip.clip_id }) });
+        const out = await resp.json();
+        if (!resp.ok) throw new Error(out.error || resp.status);
+        data.gpt.readings[clip.clip_id] = out.reading;
+        if (out.gpt_summary) { data.gpt.summary = out.gpt_summary; showSummary(data.summary); }
+        show(out.reading);
+      } catch (e) { show(r, "GPT could not read the clip: " + e.message); }
+    };
+    head.append(ask);
+    g.append(head);
+    if (r) {
+      const bits = [r.confidence === null ? "" : `${pct(r.confidence)} sure`,
+        r.second_choice && r.second_choice !== "none" ? `then ${r.second_choice}` : "",
+        r.players_seen === null ? "" : `${r.players_seen} outfield players seen`,
+        r.best_moment_s === null ? "" : `clearest at ${r.best_moment_s.toFixed(1)} s`,
+        r.cost_usd === null ? "" : `$${r.cost_usd.toFixed(2)}`].filter(Boolean).join(" · ");
+      g.append(el("div", { class: "why" }, bits), el("div", { class: "why" }, r.reason));
+    }
+    if (note) g.append(el("div", { class: "why" }, note));
+  };
+  show(data.gpt.readings[clip.clip_id]);
+  return g;
 }
 let playing = null;  // only one clip plays at a time
 async function saveExtension(clip, ext) {
@@ -186,6 +237,8 @@ async function save(clip, label, statusEl, buttons) {
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.status);
     data.labels[clip.clip_id] = label;
+    data.summary = out.summary;
+    if (out.gpt_summary) data.gpt.summary = out.gpt_summary;
     statusEl.className = "status " + out.status;
     statusEl.textContent = out.status === "confirmed" ? "Confirmed" : out.status === "corrected" ? "Corrected" : "Impossible to identify";
     showSummary(out.summary);
@@ -229,7 +282,7 @@ function card(clip) {
   saveBtn.onclick = () => save(clip, sel.value, st, all);
   noneBtn.onclick = () => { sel.value = "unclear"; save(clip, "unclear", st, all); };
   act.append(sel, okBtn, saveBtn, noneBtn, st);
-  c.append(s, act);
+  c.append(s, gptBlock(clip, sel), act);
   return c;
 }
 function applyFilters() { list = visible(); page = 0; render(); }

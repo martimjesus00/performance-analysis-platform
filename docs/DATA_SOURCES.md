@@ -21,6 +21,10 @@ Each match is described by `data/manifests/<match_id>.json` (files, sizes, check
 - Full-match broadcast obtained by the author from a licensed video platform; never distributed.
 - Stored once in `data/video/<id>/`, never re-encoded. Offset to the event clock in the manifest (with its drift, `offset_rate`, D-015), verified with stills and at frame level (`data/processed/video_checks/`).
 
+## OpenAI API (optional, D-020)
+- Used only when the analyst asks GPT to read clips (`pap.cli gpt-systems`, or "Ask GPT" on the review page). The model receives the frames it asks for (JPEG, at most `gpt.frame_max_width` pixels wide), the team names and the prompt; no video file is uploaded. Responses are stored by OpenAI for up to 30 days (needed to continue a reading between requests).
+- Key only in `.env` (`OPENAI_API_KEY`, set with `scripts/set_openai_key.sh`); never in code, settings, logs or git.
+
 ## ClickHouse event store (optional)
 - Read-only access over HTTPS (port 443) to a Wyscout-style event store. Credentials, database and table names only in `.env` (template `.env.example`); nothing about a specific deployment is versioned.
 - Ingestion path: `pap/io/clickhouse.py` (named columns, `match_id` filter, row cap, timeouts from `config/settings.json`). Exploration: MCP server `clickhouse` (read-only; queries checked by the PreToolUse hook). Column aliases checked against a live store's schema (2026-12-22); locations kept in metres become Wyscout units again (`clickhouse.location_units`) and the newest version of each event is kept, so the store and the files give the same events.
