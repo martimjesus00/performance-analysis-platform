@@ -22,7 +22,8 @@ Each match is described by `data/manifests/<match_id>.json` (files, sizes, check
 - Stored once in `data/video/<id>/`, never re-encoded. Offset to the event clock in the manifest (with its drift, `offset_rate`, D-015), verified with stills and at frame level (`data/processed/video_checks/`).
 
 ## OpenAI API (optional, D-020)
-- Used only when the analyst asks GPT to read clips (`pap.cli gpt-systems`, or "Ask GPT" on the review page). The model receives the frames it asks for (JPEG, at most `gpt.frame_max_width` pixels wide), the team names and the prompt; no video file is uploaded. Responses are stored by OpenAI for up to 30 days (needed to continue a reading between requests).
+- Used only when the analyst asks GPT to read clips (`pap.cli gpt-systems`, or "Ask GPT" on the review page). The model receives frames of the clip (JPEG; quick mode, the default: `gpt.quick_frames` frames `gpt.draw_width` pixels wide with a pixel grid; agent mode: the frames it asks for, at most `gpt.frame_max_width` pixels wide), frames of the analyst's labelled clips as examples, the team names and the prompt; no video file is uploaded. Quick-mode requests are not stored by OpenAI; agent-mode responses are stored for up to 30 days (needed to continue a reading between requests).
+- With `gpt-systems --batch` the requests, frames included, go to OpenAI as JSONL files for the Batch API (job files in `data/cache/gpt_batches/`, never versioned); the request files are deleted at OpenAI once every answer of the job is saved (the next run of the command), and the answer files stay in the account's file storage.
 - Key only in `.env` (`OPENAI_API_KEY`, set with `scripts/set_openai_key.sh`); never in code, settings, logs or git.
 
 ## ClickHouse event store (optional)

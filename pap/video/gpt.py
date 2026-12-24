@@ -169,6 +169,11 @@ def settings() -> Dict:
         "draw_width": config.get("gpt", "draw_width"),
         "grid_step_px": config.get("gpt", "grid_step_px"),
         "draw_effort": config.get("gpt", "draw_effort"),
+        "mode": config.get("gpt", "mode"),
+        "quick_frames": config.get("gpt", "quick_frames"),
+        "quick_example_frames": config.get("gpt", "quick_example_frames"),
+        "batch_discount": config.get("gpt", "batch_discount"),
+        "batch_max_mb": config.get("gpt", "batch_max_mb"),
         "price_input_per_m": config.get("gpt", "price_input_per_m"),
         "price_cached_input_per_m": config.get("gpt", "price_cached_input_per_m"),
         "price_output_per_m": config.get("gpt", "price_output_per_m"),
@@ -766,8 +771,9 @@ class Reader:
     def clip_video(self, task: ClipTask) -> ClipVideo:
         return self._video(task, self.st["max_frames_per_clip"], self.st["max_fps"])
 
-    def example_items(self, clip_id: str) -> Tuple[List[Dict], Tuple[str, ...]]:
-        """Input items showing the analyst's readings of other clips (text and frames), and their ids."""
+    def example_items(self, clip_id: str, n_frames: Optional[int] = None) -> Tuple[List[Dict], Tuple[str, ...]]:
+        """Input items showing the analyst's readings of other clips (text and `n_frames` frames of
+        each, gpt.example_frames by default), and their ids."""
         if not self.use_examples:
             return [], ()
         labels = L.load_labels(self.labels_file)
@@ -776,10 +782,10 @@ class Reader:
             return [], ()
         ext = L.load_extensions(L.extensions_path(self.md.match_id))
         items, ids = [], []
-        k = int(self.st["example_frames"])
+        k = int(n_frames or self.st["example_frames"])
         for i, row in enumerate(chosen.to_dict("records"), 1):
             task = self.task(row, ext.get(row["clip_id"], (0.0, 0.0)))
-            key = (task.clip_id, task.start_file_s, task.end_file_s)
+            key = (task.clip_id, task.start_file_s, task.end_file_s, k)
             with self._guard:
                 frames = self._frames.get(key)
             if frames is None:
@@ -836,9 +842,28 @@ class Reader:
             path.write_text(json.dumps(record, indent=1), encoding="utf-8")
             return record
 
+    def read_quick(self, task: ClipTask) -> Dict:
+        """Read and draw one clip in one request (pap.video.gpt_quick); the row is appended."""
+        from pap.video import gpt_quick as Q
+
+        with self._guard:
+            lock = self._locks.setdefault(task.clip_id, threading.Lock())
+        with lock:
+            try:
+                row = Q.read_quick(self.client(), self, task, self.st)
+            except GptUnavailable:
+                raise
+            except Exception as e:  # noqa: BLE001 (API, network and model errors are kept in the file)
+                row = failed_row(task, self.st, e)
+                row["prompt"] = Q.QUICK_VERSION
+            save_reading(self.path, row)
+            return row
+
     def read_and_draw(self, task: ClipTask) -> Dict:
         """Read a clip and, when the reading names a system and drawings are on, draw it; the row
-        gets `drawing` (the points file's record)."""
+        gets `drawing` (the points file's record). In quick mode both come from one request."""
+        if self.st.get("mode") == "quick":
+            return self.read_quick(task)
         row = self.read(task)
         if self.st["draw"] and not row.get("error") and lines_of(row.get("system", UNCLEAR)) != UNCLEAR:
             row = {**row, "drawing": self.draw(task, row)}
@@ -879,10 +904,14 @@ def check(client=None, st: Optional[Dict] = None) -> str:
     return str(_get(client.models.retrieve(st["model"]), "id"))
 
 
+def frame_tokens_at(width: int, st: Dict) -> float:
+    """Input tokens of one 16:9 frame `width` pixels wide, for estimates."""
+    return int(width) * (int(width) * 9 / 16) / 1e6 * float(st["frame_tokens_per_megapixel"])
+
+
 def frame_tokens(st: Dict) -> float:
-    """Input tokens of one frame at the largest size (16:9), for estimates."""
-    width = int(st["frame_max_width"])
-    return width * (width * 9 / 16) / 1e6 * float(st["frame_tokens_per_megapixel"])
+    """Input tokens of one frame at the largest size the agent reading uses, for estimates."""
+    return frame_tokens_at(int(st["frame_max_width"]), st)
 
 
 def estimate(

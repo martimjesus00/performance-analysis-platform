@@ -20,7 +20,7 @@ from pap.video import clip_video as CV
 from pap.video import gpt as G
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
-ST = {**G.settings(), "max_frames_per_clip": 10, "max_fps": 2, "frame_max_width": 160, "workers": 2}
+ST = {**G.settings(), "max_frames_per_clip": 10, "max_fps": 2, "frame_max_width": 160, "workers": 2, "mode": "agent"}
 
 
 @pytest.fixture(scope="module")
@@ -601,15 +601,15 @@ def test_the_command_reads_new_labelled_clips_and_reports(tmp_path, monkeypatch,
 
     monkeypatch.setattr(G, "Reader", Reader)
     monkeypatch.setattr("pap.io.load.load_match", lambda match_id, tracking=False: FakeMatch())
-    assert cli.main(["gpt-systems", "77", "--limit", "1", "--yes"]) == 0
+    assert cli.main(["gpt-systems", "77", "--limit", "1", "--yes", "--mode", "agent"]) == 0
     out = capsys.readouterr().out
     assert read == ["a"] and "1 clips" in out and "GPT 3-2-5 (90% sure) · yours 3-2-5 ✓" in out
-    assert cli.main(["gpt-systems", "77", "--yes"]) == 0  # the clip read before is not read again
+    assert cli.main(["gpt-systems", "77", "--yes", "--mode", "agent"]) == 0  # the clip read before is not read again
     out = capsys.readouterr().out
     assert read == ["a", "b", "c"] and "mean of 1 earlier readings" in out
     assert "GPT right in 1 of 2 (50%) labelled clips" in out and "also unclear in 0" in out
     monkeypatch.setattr("builtins.input", lambda prompt: "n")
-    assert cli.main(["gpt-systems", "77", "--redo", "--clip", "b"]) == 0 and read == ["a", "b", "c"]
+    assert cli.main(["gpt-systems", "77", "--redo", "--clip", "b", "--mode", "agent"]) == 0 and read == ["a", "b", "c"]
     assert "Nothing read." in capsys.readouterr().out
     assert cli.main(["gpt-systems", "77", "--report"]) == 0
     rep = json.loads((tmp_path / "labels" / "77_gpt_report.json").read_text())

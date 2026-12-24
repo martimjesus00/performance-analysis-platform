@@ -361,20 +361,55 @@ def _gpt_report_lines(rep: dict) -> List[str]:
     return out
 
 
+def _reading_line(md, label_of: dict, head: str, row: dict) -> str:
+    """One line on a reading: GPT's structures, the analyst's label when there is one (✓ the main
+    structure, ≈ one of them, ✗ neither), frames, cost and the drawing."""
+    from pap.video import gpt as G
+
+    head = f"{head} {md.team_name(int(row['team_id']))} {row['moment'].replace('_', '-')}"
+    if row.get("error"):
+        return f"{head}: not read, {row['error']}"
+    lab = label_of.get(row["clip_id"])
+    found = G.structure_lines(row)
+    mark = ""
+    if lab is not None:
+        mark = " ✓" if G.lines_of(lab) == G.lines_of(row["system"]) else " ≈" if G.lines_of(lab) in found else " ✗"
+    yours = "" if lab is None else f" · yours {G.display(G.lines_of(lab))}{mark}"
+    seen = " → ".join(G.display(x) for x in found)
+    drawing = row.get("drawing") or {}
+    drawn = (
+        "" if not drawing else " · no drawing" if drawing.get("error") else f" · drawn at {drawing['frame_clip_s']:g} s"
+    )
+    return (
+        f"{head}: GPT {seen} ({round(100 * float(row['confidence']))}% sure){yours}"
+        f" · {row['frames_read']} frames · ${float(row['cost_usd']):.2f}{drawn}"
+    )
+
+
 def cmd_gpt_systems(args) -> int:
     """GPT reads the system of clips from the video (labelled clips by default) and the readings are
-    compared with the analyst's labels and with the tracking suggestion."""
+    compared with the analyst's labels and with the tracking suggestion. In quick mode (the default)
+    each clip is one request with the reading and its drawing; with --batch the requests go to the
+    Batch API, and running the command again saves the answers that came in."""
     from pap.io.load import load_match
     from pap.review import labels as L
     from pap.video import gpt as G
+    from pap.video import gpt_quick as Q
 
     st = G.settings()
     if args.effort:
         st["reasoning_effort"] = args.effort
+    if args.mode:
+        st["mode"] = args.mode
+    quick = st["mode"] == "quick"
+    if args.batch and not quick:
+        print("STOPPED: the Batch API takes one request per clip, which is the quick mode (--mode quick).")
+        return 1
     labels = L.load_labels(L.labels_path(args.match_id))
     report_path = config.DATA_DIR / "labels" / f"{args.match_id}_gpt_report.json"
     if not args.report:
-        md = load_match(args.match_id, tracking=args.clips == "all")
+        every_clip = args.clips == "all" or bool(args.sample)
+        md = load_match(args.match_id, tracking=every_clip)
         reader = G.Reader(
             md,
             Path(args.video) if args.video else None,
@@ -386,25 +421,64 @@ def cmd_gpt_systems(args) -> int:
         if why:
             print(f"STOPPED: {why}")
             return 1
-        if args.clips == "all":
-            from pap.analysis.clips import match_clips
+        label_of = {r["clip_id"]: r.get("label") for r in labels.to_dict("records")}
+        if args.batch:  # first save the answers of batches sent before
+            for path in Q.pending(md.match_id):
+                res = Q.collect(reader, path, st, lambda row: print(_reading_line(md, label_of, "[batch]", row)))
+                for note in res["notes"]:
+                    print(f"Batch sent {Q.load_job(path)['created_at'][:16].replace('T', ' ')} UTC, {note}")
+        version = Q.QUICK_VERSION if quick else G.PROMPT_VERSION
+        if every_clip:
+            from pap.analysis.clips import match_clips, review_sample
 
-            rows = match_clips(md).to_dict("records")
+            clips = match_clips(md)
+            share = config.get("clips", "review_max_estimated_share")
+            hard = clips["estimated_share"] > share
+            if args.sample:  # the review page's sampler: teams and moments in equal shares, readable clips only
+                clips = review_sample(clips, args.sample, seed=md.match_id)
+                print(
+                    f"A sample of {len(clips)} clips over teams and moments, leaving out the {int(hard.sum())} where "
+                    f"more than {share:.0%} of the positions are estimated off camera."
+                )
+            elif not args.no_skip and hard.any():
+                clips = clips[~hard]
+                print(
+                    f"Leaving out {int(hard.sum())} clips where more than {share:.0%} of the positions are estimated "
+                    "off camera: GPT cannot see the structure there either (--no-skip reads them too)."
+                )
+            rows = clips.to_dict("records")
         else:
             rows = labels.to_dict("records")
         if args.clip:
             rows = [r for r in rows if r["clip_id"] in set(args.clip)]
         done = G.load_readings(reader.path)
-        same = done[(done["model"] == st["model"]) & (done["prompt"] == G.PROMPT_VERSION)]
+        same = done[(done["model"] == st["model"]) & (done["prompt"] == version)]
         if not args.redo:
             rows = [r for r in rows if r["clip_id"] not in set(same["clip_id"])]
+        waiting = Q.in_flight(md.match_id) if args.batch else set()
+        rows = [r for r in rows if r["clip_id"] not in waiting]
         rows = rows[: args.limit] if args.limit else rows
         if rows:
             ext = L.load_extensions(L.extensions_path(md.match_id))
             tasks = [reader.task(r, ext.get(r["clip_id"], (0.0, 0.0))) for r in rows]
             seconds = sum(t.end_file_s - t.start_file_s for t in tasks)
             n_ex = int(st["examples_per_request"]) if reader.use_examples and len(labels) > 1 else 0
-            if len(same):
+            if quick:
+                est = Q.estimate(len(tasks), st, n_ex, same if len(same) else None, batch=args.batch)
+                how = "sent to OpenAI's Batch API" if args.batch else "one request per clip"
+                print(
+                    f"{len(tasks)} clips ({seconds:.0f} s of video) for {st['model']}, {st['reasoning_effort']} effort, "
+                    f"{how} with {st['quick_frames']} frames, reading and drawing together: about ${est['total']:.2f} "
+                    f"(${est['per_clip']:.2f} a clip; {est['basis']})."
+                )
+                if args.batch:
+                    print("The answers come within 24 hours; run this same command again to save them.")
+                elif not len(same):
+                    print(
+                        "The instructions and examples are the same for every clip: OpenAI may bill them at its cached "
+                        "price after the first requests, so the cost can come out lower."
+                    )
+            elif len(same):
                 est = G.estimate(len(tasks), seconds, st, same["cost_usd"])
             else:  # from the latest earlier prompt with this model, plus what it did not have
                 history = G.load_readings(reader.path, latest=False)
@@ -422,16 +496,17 @@ def cmd_gpt_systems(args) -> int:
                     0 if had else n_ex * int(st["example_frames"]),
                     float(st["max_output_tokens"]) / 4 if more else 0.0,
                 )
-            print(
-                f"{len(tasks)} clips ({seconds:.0f} s of video) for {st['model']}, {st['reasoning_effort']} effort: "
-                f"about ${est['total']:.2f} (${est['per_clip']:.2f} a clip; {est['basis']})."
-            )
+            if not quick:
+                print(
+                    f"{len(tasks)} clips ({seconds:.0f} s of video) for {st['model']}, {st['reasoning_effort']} effort: "
+                    f"about ${est['total']:.2f} (${est['per_clip']:.2f} a clip; {est['basis']})."
+                )
             if n_ex:
                 print(
                     f"Each clip goes with up to {n_ex} of your labelled clips as examples: never itself, and for a "
                     "labelled clip only clips of the other half, so the score counts clips that were not examples."
                 )
-            if st["draw"]:
+            if st["draw"] and not quick:
                 from pap.video import gpt_draw as D
 
                 print(
@@ -439,48 +514,33 @@ def cmd_gpt_systems(args) -> int:
                     f"${D.estimate_per_drawing(st) * len(tasks):.2f} more."
                 )
             if not args.yes and input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes", "s", "sim"):
-                print("Nothing read.")
+                print("Nothing read." if not args.batch else "Nothing sent.")
                 return 0
-            label_of = {r["clip_id"]: r.get("label") for r in labels.to_dict("records")}
-
-            def progress(i, row):
-                head = f"[{i}/{len(tasks)}] {md.team_name(int(row['team_id']))} {row['moment'].replace('_', '-')}"
-                if row.get("error"):
-                    print(f"{head}: not read, {row['error']}")
-                    return
-                lab = label_of.get(row["clip_id"])
-                found = G.structure_lines(row)
-                mark = ""
-                if lab is not None:
-                    mark = (
-                        " ✓"
-                        if G.lines_of(lab) == G.lines_of(row["system"])
-                        else " ≈"
-                        if G.lines_of(lab) in found
-                        else " ✗"
+            if args.batch:
+                job = Q.submit(reader, tasks, st, lambda i: print(f"Preparing clip {i} of {len(tasks)}", end="\r"))
+                sent = sum(len(b["clip_ids"]) for b in job["batches"])
+                print()
+                for note in job["notes"]:
+                    print(note)
+                if sent:
+                    print(
+                        f"Sent {sent} clips to OpenAI's Batch API in {len(job['batches'])} part(s) (job: {job['path']}). "
+                        "The answers come within 24 hours: run this same command again to save them."
                     )
-                yours = "" if lab is None else f" · yours {G.display(G.lines_of(lab))}{mark}"
-                seen = " → ".join(G.display(x) for x in found)
-                drawing = row.get("drawing") or {}
-                drawn = (
-                    ""
-                    if not drawing
-                    else " · no drawing"
-                    if drawing.get("error")
-                    else f" · drawn at {drawing['frame_clip_s']:g} s"
-                )
-                print(
-                    f"{head}: GPT {seen} ({round(100 * float(row['confidence']))}% sure){yours}"
-                    f" · {row['frames_read']} frames · ${float(row['cost_usd']):.2f}{drawn}"
-                )
+            else:
 
-            out = reader.read_many(tasks, progress)
-            failed = [r for r in out if r.get("error")]
-            spent = sum(float(r["cost_usd"] or 0) for r in out if not r.get("error"))
-            print(
-                f"Read {len(out) - len(failed)} of {len(out)} clips · about ${spent:.2f}"
-                + (f" · {len(failed)} failed" if failed else "")
-            )
+                def progress(i, row):
+                    print(_reading_line(md, label_of, f"[{i}/{len(tasks)}]", row))
+
+                out = reader.read_many(tasks, progress)
+                failed = [r for r in out if r.get("error")]
+                spent = sum(float(r["cost_usd"] or 0) for r in out if not r.get("error"))
+                print(
+                    f"Read {len(out) - len(failed)} of {len(out)} clips · about ${spent:.2f}"
+                    + (f" · {len(failed)} failed" if failed else "")
+                )
+        elif waiting:
+            print(f"Nothing new to send: {len(waiting)} clips are waiting for OpenAI's answers (run again later).")
         else:
             print(
                 "Nothing to read: those clips already have a reading with this model and prompt (--redo reads again)."
@@ -672,6 +732,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--report", action="store_true", help="only compare the readings so far with the labels (no API calls)"
     )
     g.add_argument("--no-examples", action="store_true", help="read without your labelled clips as examples")
+    g.add_argument(
+        "--mode",
+        choices=("quick", "agent"),
+        help="quick: one request per clip, reading and drawing together; agent: the model asks for frames (default: settings)",
+    )
+    g.add_argument(
+        "--batch",
+        action="store_true",
+        help="send the clips to OpenAI's Batch API (half price, answers within 24 h); run it again to save the answers",
+    )
+    g.add_argument(
+        "--sample", type=int, help="read a sample of this many clips over teams and moments (from all clips)"
+    )
+    g.add_argument(
+        "--no-skip", action="store_true", help="with --clips all, also read clips where most positions are off camera"
+    )
     g.set_defaults(func=cmd_gpt_systems)
     g = sub.add_parser(
         "gpt-draw", help="GPT draws the lines of its readings on the clearest frame (uses OpenAI credit)"

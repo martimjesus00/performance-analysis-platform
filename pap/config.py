@@ -154,6 +154,14 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "draw_width": (int, "width of the frames sent for the drawing (pixels; the drawing uses the full frame)"),
         "grid_step_px": (int, "pixel grid on those frames: pixels between two grid lines"),
         "draw_effort": (str, "reasoning effort asked of the model for a drawing"),
+        "mode": (
+            str,
+            "quick: one request per clip with the platform's frames (reading and drawing); agent: the model asks",
+        ),
+        "quick_frames": (int, "frames of the clip sent in a quick reading"),
+        "quick_example_frames": (int, "frames of each example clip in a quick reading"),
+        "batch_discount": (NUM, "price factor of the Batch API (0.5: half price), for the cost estimates"),
+        "batch_max_mb": (NUM, "a batch input file stays under this size (MB; the Batch API takes up to 200)"),
         "price_input_per_m": (NUM, "USD per million input tokens (cost estimate only)"),
         "price_cached_input_per_m": (NUM, "USD per million cached input tokens (cost estimate only)"),
         "price_output_per_m": (NUM, "USD per million output tokens, reasoning included (cost estimate only)"),
@@ -231,6 +239,19 @@ CHECKS = [
             and st["gpt"]["grid_step_px"] >= 20
         ),
         "must be low, medium, high, xhigh or max (with draw_frames at least 1 and grid_step_px at least 20)",
+    ),
+    (
+        "gpt",
+        "mode",
+        lambda st: (
+            st["gpt"]["mode"] in ("quick", "agent")
+            and st["gpt"]["quick_frames"] >= 2
+            and st["gpt"]["quick_example_frames"] >= 1
+            and 0 < st["gpt"]["batch_discount"] <= 1
+            and 1 <= st["gpt"]["batch_max_mb"] <= 200
+        ),
+        "must be quick or agent (with quick_frames at least 2, quick_example_frames at least 1, batch_discount in (0, 1] "
+        "and batch_max_mb between 1 and 200)",
     ),
     (
         "channels",

@@ -22,6 +22,7 @@ ST = {
     "workers": 1,
     "max_frames_per_clip": 10,
     "max_fps": 2,
+    "mode": "agent",
 }
 
 

@@ -78,7 +78,9 @@ Commands that read a match need its licensed files in place (see the manifest).
 | Sportscode XML timeline of events | `.venv/bin/python -m pap.cli clips 5828004 --team Spain --type shot` |
 | The match cut into the moments of the game: Sportscode timeline and a page to browse | `.venv/bin/python -m pap.cli parts 5828004` |
 | Review page of the clips, with the suggested system to confirm or correct (and GPT's reading) | `.venv/bin/python -m pap.cli review 5828004` |
-| GPT reads the labelled clips and is compared with the labels (asks before spending) | `.venv/bin/python -m pap.cli gpt-systems 5828004` |
+| GPT reads the labelled clips, one request per clip with its drawing, and is compared with the labels (asks before spending) | `.venv/bin/python -m pap.cli gpt-systems 5828004` |
+| The same at half the price through OpenAI's Batch API: run it again later to save the answers | `.venv/bin/python -m pap.cli gpt-systems 5828004 --batch` |
+| GPT reads a sample of clips over teams and moments (clips mostly off camera left out) | `.venv/bin/python -m pap.cli gpt-systems 5828004 --sample 100 --batch` |
 | Label again, blind, the clips labelled before (no suggestion, GPT or earlier label shown) | `.venv/bin/python -m pap.cli review 5828004 --relabel` |
 | GPT draws the lines of its readings on the clearest frame of each clip (asks before spending) | `.venv/bin/python -m pap.cli gpt-draw 5828004` |
 | Check the Claude Code setup | `.venv/bin/python scripts/check_claude_config.py` |
