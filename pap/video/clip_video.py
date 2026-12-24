@@ -58,6 +58,21 @@ def probe(video: Path, timeout_s: float) -> Tuple[int, int, float]:
     raise RuntimeError(f"no video stream found in {Path(video).name}")
 
 
+def still(video: Path, file_s: float, width: Optional[int], quality: int, timeout_s: float) -> bytes:
+    """One JPEG frame of `video` at `file_s` seconds of the file, scaled to `width` (None: as it is)."""
+    scale = ["-vf", f"scale={int(width)}:-2"] if width else []
+    cmd = [ffmpeg_exe(), "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", f"{max(0.0, file_s):.3f}"]
+    cmd += ["-i", str(video), "-frames:v", "1", "-an", *scale, "-f", "image2pipe", "-c:v", "mjpeg"]
+    cmd += ["-q:v", str(quality), "-"]
+    done = subprocess.run(cmd, capture_output=True, timeout=timeout_s)
+    frames = split_jpegs(done.stdout) if done.returncode == 0 else []
+    if not frames:
+        raise RuntimeError(
+            f"ffmpeg could not read a frame at {file_s:.2f} s: {done.stderr.decode(errors='replace')[-200:]}"
+        )
+    return frames[0]
+
+
 def split_jpegs(data: bytes) -> List[bytes]:
     """The JPEG images of an MJPEG stream (ffmpeg's image2pipe), in order."""
     out, i = [], 0

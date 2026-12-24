@@ -105,8 +105,8 @@
       "phase": 1
     },
     "gpt_reading": {
-      "status": "implemented; runs on the owner's labels: v1 3 of 18, v2 4 of 18 (tracking 5 of 18); v3 (functional first line, high effort) after the owner's blind relabelling",
-      "evidence": "tests/test_gpt_video.py (fake OpenAI client with the SDK's own items; frames from ffmpeg)",
+      "status": "implemented; on the owner's blind relabels v1 3, v2 3, v3 1 of 13 (tracking 0); the relabels agree with his earlier labels on 4 of 12; readings now justified by drawings of their lines (gpt_draw)",
+      "evidence": "tests/test_gpt_video.py, tests/test_gpt_draw.py (fake OpenAI client with the SDK's own items; frames from ffmpeg)",
       "phase": 1
     }
   },
@@ -140,6 +140,6 @@
     "D-017": "the match cut into the moments of the game (parts): timeline + page, events alone or with tracking; private manifests for club matches",
     "D-018": "a penalty without a Wyscout possession (straight out of play) is a pseudo-possession of the kicking team, like a lone goal kick",
     "D-019": "matchcut: the match cut published as a tool of its own (github.com/martimjesus00/matchcut); the platform keeps the same parts and stays the final tool",
-    "D-020": "GPT-6.3 Astra reads each clip's system from the video (client-side video_read, frame budget) with the owner's rules (off-screen players from context, own line only when clearly alone, both structures with their times) and his labelled clips as examples (other half only); first line by function (v3); blind relabelling page; compared with his labels and the tracking suggestion; key only in .env"
+    "D-020": "GPT-6.3 Astra reads each clip's system from the video (client-side video_read, frame budget) with the owner's rules (off-screen players from context, own line only when clearly alone, both structures with their times) and his labelled clips as examples (other half only); first line by function (v3); blind relabelling page; each reading justified by a drawing of its lines on the clearest frame; compared with his labels and the tracking suggestion; key only in .env"
   }
 }

@@ -128,6 +128,7 @@ class ReviewApp:
         clip = self.clips.loc[row["clip_id"]]
         names = [s["name"] for s in self.systems[int(clip["n_players"])]]
         num = lambda v: None if pd.isna(pd.to_numeric(v, errors="coerce")) else float(v)  # noqa: E731
+        text = lambda v: "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)  # noqa: E731
 
         def name_of(system: str):
             same = [k for k in names if G.lines_of(k) == system]
@@ -151,7 +152,7 @@ class ReviewApp:
                     "name": name_of(str(it["system"])),
                     "from_s": num(it.get("from_s")),
                     "to_s": num(it.get("to_s")),
-                    "note": str(it.get("note") or ""),
+                    "note": text(it.get("note")),
                 }
                 for it in items
             ],
@@ -159,10 +160,35 @@ class ReviewApp:
             "players_seen": num(row.get("players_seen")),
             "inferred_players": num(row.get("inferred_players")),
             "examples": len([x for x in str(row.get("examples") or "").split(";") if x and x != "nan"]),
-            "reason": str(row.get("reason") or ""),
-            "model": str(row.get("model") or ""),
+            "reason": text(row.get("reason")),
+            "model": text(row.get("model")),
             "cost_usd": num(row.get("cost_usd")),
-            "read_at": str(row.get("read_at") or ""),
+            "read_at": text(row.get("read_at")),
+            "drawing": self.drawing_info(str(row["clip_id"])),
+        }
+
+    def drawing_info(self, clip_id: str) -> Optional[Dict]:
+        """What the page shows of a clip's drawing (None without one)."""
+        md = getattr(self.gpt, "md", None)
+        if md is None:
+            return None
+        from pap.video import gpt_draw as D
+
+        match_id = md.match_id
+        rec = D.load_points(match_id, clip_id)
+        if rec is None:
+            return None
+        if rec.get("error"):
+            return {"error": str(rec["error"])}
+        if not D.drawing_path(match_id, clip_id).exists():
+            return None
+        return {
+            "url": f"/gpt-drawing?clip={clip_id}&v={rec.get('drawn_at', '')}",
+            "frame_clip_s": rec.get("frame_clip_s"),
+            "system_in_frame": _shown_system(rec.get("system_in_frame", "")),
+            "off_screen": rec.get("off_screen", 0),
+            "note": rec.get("note", ""),
+            "cost_usd": rec.get("cost_usd"),
         }
 
     def gpt_payload(self, labels: pd.DataFrame) -> Dict:
@@ -188,7 +214,7 @@ class ReviewApp:
         if self.gpt is None or self.gpt.unavailable():
             raise ValueError(f"GPT is off: {self.gpt.unavailable() if self.gpt else 'not set up'}")
         ext = L.load_extensions(self.extensions_file).get(clip_id, (0.0, 0.0))
-        row = self.gpt.read(self.gpt.task(self.clips.loc[clip_id].to_dict(), ext))
+        row = self.gpt.read_and_draw(self.gpt.task(self.clips.loc[clip_id].to_dict(), ext))
         if row.get("error"):
             raise RuntimeError(row["error"])
         return {"ok": True, "reading": self.gpt_reading(row), "gpt_summary": self.gpt_summary()}
@@ -351,6 +377,8 @@ def _handler(app):
                 self._send(200, json.dumps(app.payload()).encode("utf-8"), "application/json", head)
             elif path == "/video":
                 self._video(head)
+            elif path == "/gpt-drawing":
+                self._drawing(head)
             else:
                 self._send(404, b'{"error": "not found"}', "application/json", head)
 
@@ -383,6 +411,21 @@ def _handler(app):
                     self._json(200, app.extend(str(body["clip_id"]), float(body["before_s"]), float(body["after_s"])))
             except (ValueError, KeyError, TypeError) as e:
                 self._json(400, {"error": str(e)})
+
+        def _drawing(self, head: bool) -> None:
+            from urllib.parse import parse_qs, urlsplit
+
+            clip_id = (parse_qs(urlsplit(self.path).query).get("clip") or [""])[0]
+            md = getattr(getattr(app, "gpt", None), "md", None)
+            clips = getattr(app, "clips", None)
+            if md is None or clips is None or clip_id not in clips.index:
+                return self._send(404, b'{"error": "no drawing"}', "application/json", head)
+            from pap.video import gpt_draw as D
+
+            path = D.drawing_path(md.match_id, clip_id)
+            if not path.exists():
+                return self._send(404, b'{"error": "no drawing"}', "application/json", head)
+            self._send(200, path.read_bytes(), "image/jpeg", head)
 
         def _gpt(self, raw: bytes) -> None:
             from pap.video.gpt import safe
@@ -456,6 +499,12 @@ def _handler(app):
             self.end_headers()
 
     return Handler
+
+
+def _shown_system(system: str) -> str:
+    from pap.video.gpt import display, lines_of
+
+    return display(lines_of(system)) if system else ""
 
 
 DROPPED = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)

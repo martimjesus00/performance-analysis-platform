@@ -149,6 +149,11 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "ffmpeg_timeout_s": (NUM, "timeout of one ffmpeg run that cuts frames (s)"),
         "examples_per_request": (int, "the analyst's labelled clips shown as examples before a clip (0: none)"),
         "example_frames": (int, "frames shown of each example clip"),
+        "draw": (bool, "justify each reading that names a system with a drawing of its lines on a frame"),
+        "draw_frames": (int, "frames offered to the model to choose the clearest one for the drawing"),
+        "draw_width": (int, "width of the frames sent for the drawing (pixels; the drawing uses the full frame)"),
+        "grid_step_px": (int, "pixel grid on those frames: pixels between two grid lines"),
+        "draw_effort": (str, "reasoning effort asked of the model for a drawing"),
         "price_input_per_m": (NUM, "USD per million input tokens (cost estimate only)"),
         "price_cached_input_per_m": (NUM, "USD per million cached input tokens (cost estimate only)"),
         "price_output_per_m": (NUM, "USD per million output tokens, reasoning included (cost estimate only)"),
@@ -216,6 +221,16 @@ CHECKS = [
         "example_frames",
         lambda st: st["gpt"]["example_frames"] >= 1 and st["gpt"]["examples_per_request"] >= 0,
         "must be at least 1 (and examples_per_request not negative)",
+    ),
+    (
+        "gpt",
+        "draw_effort",
+        lambda st: (
+            st["gpt"]["draw_effort"] in ("low", "medium", "high", "xhigh", "max")
+            and st["gpt"]["draw_frames"] >= 1
+            and st["gpt"]["grid_step_px"] >= 20
+        ),
+        "must be low, medium, high, xhigh or max (with draw_frames at least 1 and grid_step_px at least 20)",
     ),
     (
         "channels",

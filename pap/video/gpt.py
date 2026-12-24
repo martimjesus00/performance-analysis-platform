@@ -164,6 +164,11 @@ def settings() -> Dict:
         "ffmpeg_timeout_s": config.get("gpt", "ffmpeg_timeout_s"),
         "examples_per_request": config.get("gpt", "examples_per_request"),
         "example_frames": config.get("gpt", "example_frames"),
+        "draw": config.get("gpt", "draw"),
+        "draw_frames": config.get("gpt", "draw_frames"),
+        "draw_width": config.get("gpt", "draw_width"),
+        "grid_step_px": config.get("gpt", "grid_step_px"),
+        "draw_effort": config.get("gpt", "draw_effort"),
         "price_input_per_m": config.get("gpt", "price_input_per_m"),
         "price_cached_input_per_m": config.get("gpt", "price_cached_input_per_m"),
         "price_output_per_m": config.get("gpt", "price_output_per_m"),
@@ -679,6 +684,26 @@ def make_task(md, clip: Dict, extension=(0.0, 0.0)) -> ClipTask:
     )
 
 
+def task_from_reading(md, row: Dict) -> ClipTask:
+    """The task of a reading made before (its window is in the results file), e.g. to draw it."""
+    start, end = float(row["start_file_s"]), float(row["end_file_s"])
+    team_id = int(row["team_id"])
+    n = sum(int(c) for c in lines_of(row.get("system", "")) if c.isdigit()) or F.OUTFIELD_MAX
+    period = period_at(md, float(md.tracking_time(start)))
+    return ClipTask(
+        clip_id=str(row["clip_id"]),
+        match_id=int(md.match_id),
+        team_id=team_id,
+        team=md.team_name(team_id),
+        match=match_title(md),
+        moment=str(row["moment"]),
+        n_players=int(n),
+        start_file_s=start,
+        end_file_s=end,
+        attacks_right=attacks_right(md, team_id, period),
+    )
+
+
 class Reader:
     """Reads clips of one match with the model: the video, the settings, the analyst's labels (the
     examples) and the results file."""
@@ -792,12 +817,42 @@ class Reader:
             save_reading(self.path, row)
             return row
 
-    def read_many(self, tasks: List[ClipTask], progress: Optional[Callable[[int, Dict], None]] = None) -> List[Dict]:
+    def draw(self, task: ClipTask, row: Dict) -> Dict:
+        """The model's drawing of a reading (pap.video.gpt_draw); a failure is kept in the points file."""
+        from pap.video import gpt_draw as D
+
+        try:
+            return D.draw_reading(self.client(), self.video, task, row, self.st)
+        except GptUnavailable:
+            raise
+        except Exception as e:  # noqa: BLE001 (API, network, ffmpeg and model errors are kept)
+            record = {
+                "clip_id": task.clip_id,
+                "error": safe(f"{type(e).__name__}: {e}")[:500],
+                "version": D.DRAW_VERSION,
+            }
+            path = D.points_path(task.match_id, task.clip_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(record, indent=1), encoding="utf-8")
+            return record
+
+    def read_and_draw(self, task: ClipTask) -> Dict:
+        """Read a clip and, when the reading names a system and drawings are on, draw it; the row
+        gets `drawing` (the points file's record)."""
+        row = self.read(task)
+        if self.st["draw"] and not row.get("error") and lines_of(row.get("system", UNCLEAR)) != UNCLEAR:
+            row = {**row, "drawing": self.draw(task, row)}
+        return row
+
+    def read_many(
+        self, tasks: List[ClipTask], progress: Optional[Callable[[int, Dict], None]] = None, job=None
+    ) -> List[Dict]:
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
+        job = job or self.read_and_draw
         rows = []
         with ThreadPoolExecutor(max_workers=max(1, int(self.st["workers"]))) as pool:
-            futures = {pool.submit(self.read, t): t for t in tasks}
+            futures = {pool.submit(job, t): t for t in tasks}
             for i, fut in enumerate(as_completed(futures), 1):
                 row = fut.result()
                 rows.append(row)

@@ -473,6 +473,9 @@ class FakeReader:
         G.save_reading(self.path, row)
         return row
 
+    def read_and_draw(self, task):  # the page asks for a reading and its drawing
+        return self.read(task)
+
 
 @pytest.fixture()
 def page(tmp_path):

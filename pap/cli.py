@@ -431,6 +431,13 @@ def cmd_gpt_systems(args) -> int:
                     f"Each clip goes with up to {n_ex} of your labelled clips as examples: never itself, and for a "
                     "labelled clip only clips of the other half, so the score counts clips that were not examples."
                 )
+            if st["draw"]:
+                from pap.video import gpt_draw as D
+
+                print(
+                    f"Each reading that names a system also gets a drawing of its lines: up to "
+                    f"${D.estimate_per_drawing(st) * len(tasks):.2f} more."
+                )
             if not args.yes and input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes", "s", "sim"):
                 print("Nothing read.")
                 return 0
@@ -454,9 +461,17 @@ def cmd_gpt_systems(args) -> int:
                     )
                 yours = "" if lab is None else f" · yours {G.display(G.lines_of(lab))}{mark}"
                 seen = " → ".join(G.display(x) for x in found)
+                drawing = row.get("drawing") or {}
+                drawn = (
+                    ""
+                    if not drawing
+                    else " · no drawing"
+                    if drawing.get("error")
+                    else f" · drawn at {drawing['frame_clip_s']:g} s"
+                )
                 print(
                     f"{head}: GPT {seen} ({round(100 * float(row['confidence']))}% sure){yours}"
-                    f" · {row['frames_read']} frames · ${float(row['cost_usd']):.2f}"
+                    f" · {row['frames_read']} frames · ${float(row['cost_usd']):.2f}{drawn}"
                 )
 
             out = reader.read_many(tasks, progress)
@@ -483,6 +498,61 @@ def cmd_gpt_systems(args) -> int:
             )
         )
     print(f"Readings: {G.results_path(args.match_id)} · report: {report_path}")
+    return 0
+
+
+def cmd_gpt_draw(args) -> int:
+    """GPT draws the lines of readings made before on the clearest frame of each clip."""
+    from pap.io.load import load_match
+    from pap.review import labels as L
+    from pap.video import gpt as G
+    from pap.video import gpt_draw as D
+
+    st = G.settings()
+    md = load_match(args.match_id, tracking=False)
+    reader = G.Reader(md, Path(args.video) if args.video else None, st=st, labels_file=L.labels_path(args.match_id))
+    why = reader.unavailable()
+    if why:
+        print(f"STOPPED: {why}")
+        return 1
+    rows = G.load_readings(reader.path)
+    rows = rows[rows["system"].map(G.lines_of) != G.UNCLEAR]
+    if args.clip:
+        rows = rows[rows["clip_id"].isin(set(args.clip))]
+    if not args.redo:
+        rows = rows[[not D.drawing_path(md.match_id, c).exists() for c in rows["clip_id"]]]
+    rows = rows.head(args.limit) if args.limit else rows
+    if rows.empty:
+        print("Nothing to draw: every reading that names a system has a drawing (--redo draws again).")
+        return 0
+    per = D.estimate_per_drawing(st)
+    print(
+        f"{len(rows)} readings to draw with {st['model']}: up to ${per * len(rows):.2f} (${per:.2f} a drawing, rough)."
+    )
+    if not args.yes and input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes", "s", "sim"):
+        print("Nothing drawn.")
+        return 0
+    records = {r["clip_id"]: r for r in rows.to_dict("records")}
+    tasks = [G.task_from_reading(md, r) for r in records.values()]
+
+    def job(task):
+        return {**records[task.clip_id], "drawing": reader.draw(task, records[task.clip_id])}
+
+    def progress(i, row):
+        d = row["drawing"]
+        head = f"[{i}/{len(tasks)}] {md.team_name(int(row['team_id']))} {row['moment'].replace('_', '-')} {G.display(G.lines_of(row['system']))}"
+        if d.get("error"):
+            print(f"{head}: no drawing, {d['error']}")
+            return
+        shows = "" if d["system_in_frame"] == d["system"] else f", the frame shows {G.display(d['system_in_frame'])}"
+        print(
+            f"{head}: drawn at {d['frame_clip_s']:g} s ({len(d['players'])} players marked{shows}) · ${d['cost_usd']:.2f}"
+        )
+
+    out = reader.read_many(tasks, progress, job=job)
+    spent = sum(float(r["drawing"].get("cost_usd") or 0) for r in out)
+    print(f"Drew {sum(1 for r in out if not r['drawing'].get('error'))} of {len(out)} · about ${spent:.2f}")
+    print(f"Drawings: {D.drawings_dir(md.match_id)} · they show under each clip on the review page")
     return 0
 
 
@@ -603,6 +673,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--no-examples", action="store_true", help="read without your labelled clips as examples")
     g.set_defaults(func=cmd_gpt_systems)
+    g = sub.add_parser(
+        "gpt-draw", help="GPT draws the lines of its readings on the clearest frame (uses OpenAI credit)"
+    )
+    g.add_argument("match_id", type=int)
+    g.add_argument("--clip", action="append", help="only this clip id (repeat for more)")
+    g.add_argument("--limit", type=int, help="draw at most this many readings")
+    g.add_argument("--redo", action="store_true", help="draw again readings that have a drawing")
+    g.add_argument("--video", help="the match video, if it is not in data/video/<match>/")
+    g.add_argument("--yes", action="store_true", help="do not ask before drawing")
+    g.set_defaults(func=cmd_gpt_draw)
 
     b = sub.add_parser("broadcast", help="formation lines drawn on the broadcast frame at one video-file time, as PNG")
     b.add_argument("match_id", type=int, nargs="?")

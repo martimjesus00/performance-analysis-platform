@@ -41,6 +41,7 @@
   .gpt .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .gpt b { font-size: 16px; }
   .gpt button { font-size: 12px; padding: 3px 8px; }
+  .gpt img.drawing { width: 100%; border-radius: 6px; margin-top: 4px; display: block; }
   .act { padding: 8px 12px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .act select { flex: 1; min-width: 160px; }
   .status { font-size: 12px; font-weight: 600; }
@@ -160,6 +161,16 @@ function gptBlock(clip, sel) {  // GPT's reading of the clip (one structure, or 
       const notes = r.structures.filter(s => s.note).map(s => `${s.display}: ${s.note}`).join(" · ");
       if (notes) g.append(el("div", { class: "why" }, notes));
       g.append(el("div", { class: "why" }, r.reason));
+      const d = r.drawing;
+      if (d && d.url) {  // GPT's drawing of the lines on the clearest frame: click to open it full size
+        const link = el("a", { href: d.url, target: "_blank", title: "Open the drawing full size" });
+        link.append(el("img", { class: "drawing", src: d.url, alt: "GPT's drawing of the lines" }));
+        const seen = d.system_in_frame && d.system_in_frame !== r.display ? ` · the frame shows ${d.system_in_frame}` : "";
+        g.append(link, el("div", { class: "why" },
+          `Drawing at ${Number(d.frame_clip_s).toFixed(1)} s${seen}${d.off_screen ? ` · ${d.off_screen} off screen` : ""} · ${d.note}`));
+      } else if (d && d.error) {
+        g.append(el("div", { class: "why" }, "No drawing: " + d.error));
+      }
     }
     if (note) g.append(el("div", { class: "why" }, note));
   };
