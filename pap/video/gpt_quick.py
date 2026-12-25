@@ -70,6 +70,8 @@ QUICK_VERSION = (
     ).hexdigest()[:8]
 )
 FINISHED = ("completed", "failed", "expired", "cancelled")  # Batch API states that will not change
+UPLOAD_PART = 8 * 1024 * 1024  # a batch file goes up in parts of this size, each retried on its own
+JSONL_TYPES = ("text/jsonl", "application/jsonl")  # MIME types tried for a batch file, in this order
 
 
 def schema(choices: List[str]) -> Dict:
@@ -362,7 +364,32 @@ def _message(err) -> str:
     return G.safe(" ".join(str(x) for x in (code, msg) if x) or str(err))[:300]
 
 
-def submit(reader, tasks: List[G.ClipTask], st: Dict, progress: Optional[Callable[[int], None]] = None) -> Dict:
+def upload(client, path: Path) -> str:
+    """Send a batch file to OpenAI through the Uploads API, in parts of a few MB (one large request
+    breaks easily on a home connection), and return the id of the file it makes."""
+    last: Optional[Exception] = None
+    for mime in JSONL_TYPES:
+        try:
+            up = client.uploads.upload_file_chunked(file=path, mime_type=mime, purpose="batch", part_size=UPLOAD_PART)
+        except Exception as e:  # noqa: BLE001 (a MIME type the API refuses: try the next; anything else stops)
+            if getattr(e, "status_code", None) == 400 and "mime" in str(e).lower():
+                last = e
+                continue
+            raise
+        fid = G._get(G._get(up, "file"), "id")
+        if not fid:
+            raise RuntimeError(f"the upload did not make a file ({G._get(up, 'status')})")
+        return str(fid)
+    raise last if last is not None else RuntimeError("no MIME type was accepted")
+
+
+def submit(
+    reader,
+    tasks: List[G.ClipTask],
+    st: Dict,
+    progress: Optional[Callable[[int], None]] = None,
+    say: Optional[Callable[[str], None]] = None,
+) -> Dict:
     """Send the clips to the Batch API in JSONL files under `gpt.batch_max_mb`, and keep a job file
     (saved after each file is taken) to collect the answers later. A clip whose frames cannot be
     cut is kept as a failed reading and the others go on; a file OpenAI does not take stops the
@@ -392,10 +419,13 @@ def submit(reader, tasks: List[G.ClipTask], st: Dict, progress: Optional[Callabl
     prepared = 0  # clips written to a file (sent or not)
 
     def send(part_path: Path, ids: List[str], meta: Dict) -> bool:
+        if say:
+            mb = part_path.stat().st_size / 1024 / 1024
+            say(f"Uploading part {len(job['batches']) + 1} ({len(ids)} clips, {mb:.0f} MB) to OpenAI...")
         try:
-            f = client.files.create(file=part_path, purpose="batch")
+            fid = upload(client, part_path)
             b = client.batches.create(
-                input_file_id=str(G._get(f, "id")),
+                input_file_id=fid,
                 endpoint="/v1/responses",
                 completion_window="24h",
                 metadata={"description": f"pap gpt readings, match {match_id}, part {len(job['batches']) + 1}"},
@@ -403,12 +433,11 @@ def submit(reader, tasks: List[G.ClipTask], st: Dict, progress: Optional[Callabl
         except Exception as e:  # noqa: BLE001 (the API's own message; what was taken stays in the job)
             job["notes"].append(
                 f"OpenAI did not take part {len(job['batches']) + 1} ({_message(e) or type(e).__name__}): "
-                f"{prepared - len(job['clips'])} clips prepared and the ones after them were not sent; they go the next time"
+                f"{prepared - len(job['clips'])} clips prepared and the ones after them were not sent, so nothing "
+                "is charged for them; they go the next time you run the command"
             )
             return False
-        job["batches"].append(
-            {"id": str(G._get(b, "id")), "input_file_id": str(G._get(f, "id")), "clip_ids": list(ids), "done": False}
-        )
+        job["batches"].append({"id": str(G._get(b, "id")), "input_file_id": fid, "clip_ids": list(ids), "done": False})
         job["clips"].update(meta)
         save_job(job, path)
         return True

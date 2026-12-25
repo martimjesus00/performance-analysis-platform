@@ -149,21 +149,28 @@ class Client:
 
     def __init__(self, answer=ANSWER):
         self.answer, self.requests = answer, []
-        self.uploads, self.batches_made, self.deleted, self.status = {}, [], [], {}
-        self.contents = {}
-        self.refuse_batch = None
+        self.files_sent, self.batches_made, self.deleted, self.status = {}, [], [], {}
+        self.contents, self.mime_types = {}, []
+        self.refuse_batch = self.refuse_mime = self.upload_error = None
         self.responses = SimpleNamespace(create=self.create)
-        self.files = SimpleNamespace(create=self.upload, content=self.content, delete=self.deleted.append)
+        self.files = SimpleNamespace(content=self.content, delete=self.deleted.append)
+        self.uploads = SimpleNamespace(upload_file_chunked=self.upload)
         self.batches = SimpleNamespace(create=self.make_batch, retrieve=self.retrieve)
 
     def create(self, **kw):
         self.requests.append(kw)
         return SimpleNamespace(output=[], output_text=json.dumps(self.answer), status="completed", usage=USAGE)
 
-    def upload(self, file, purpose):
-        fid = f"file-{len(self.uploads) + 1}"
-        self.uploads[fid] = {"purpose": purpose, "lines": [json.loads(x) for x in open(file, "rb").read().splitlines()]}
-        return SimpleNamespace(id=fid)
+    def upload(self, file, mime_type, purpose, part_size):
+        self.mime_types.append(mime_type)
+        if self.upload_error is not None:
+            raise self.upload_error
+        if mime_type == self.refuse_mime:
+            raise type("BadRequestError", (Exception,), {"status_code": 400})(f"Invalid mime type {mime_type}")
+        fid = f"file-{len(self.files_sent) + 1}"
+        lines = [json.loads(x) for x in open(file, "rb").read().splitlines()]
+        self.files_sent[fid] = {"purpose": purpose, "lines": lines, "part_size": part_size}
+        return SimpleNamespace(status="completed", file=SimpleNamespace(id=fid))
 
     def make_batch(self, **kw):
         if self.refuse_batch is not None and len(self.batches_made) == self.refuse_batch:
@@ -257,8 +264,8 @@ def test_batches_are_split_under_the_size_limit_and_their_answers_saved(data_dir
     tasks = [_task("n1", 24.0, 30.0), _task("n2", 30.0, 36.0), _task("n3", 34.0, 39.0, moment="finishing")]
     job = Q.submit(reader, tasks, st)
     assert [b["clip_ids"] for b in job["batches"]] == [["n1"], ["n2"], ["n3"]] and job["notes"] == []
-    assert all(u["purpose"] == "batch" for u in client.uploads.values())
-    line = client.uploads["file-1"]["lines"][0]
+    assert all(u["purpose"] == "batch" for u in client.files_sent.values())
+    line = client.files_sent["file-1"]["lines"][0]
     assert line["custom_id"] == "n1" and line["method"] == "POST" and line["url"] == "/v1/responses"
     assert line["body"]["model"] == st["model"] and line["body"]["store"] is False
     images = [c for c in line["body"]["input"][0]["content"] if c["type"] == "input_image"]
@@ -300,6 +307,24 @@ def test_batches_are_split_under_the_size_limit_and_their_answers_saved(data_dir
     assert sorted(client.deleted) == ["file-1", "file-2", "file-3"] and Q.pending(77) == [] and Q.in_flight(77) == set()
     readings = G.load_readings(reader.path, successful=False)
     assert set(readings["clip_id"]) == {"n1", "n2"}  # n3 has no row: it goes again next time
+
+
+def test_a_batch_file_goes_up_in_parts_and_a_failed_upload_sends_nothing(data_dir, video):
+    client = Client()
+    st = {**ST, "examples_per_request": 0}
+    reader = G.Reader(Match(), video=video, client=client, st=st)
+    said = []
+    client.refuse_mime = "text/jsonl"  # the first MIME type refused: the second is tried
+    job = Q.submit(reader, [_task("n1", 24.0, 30.0), _task("n2", 30.0, 36.0)], st, None, said.append)
+    assert client.mime_types == ["text/jsonl", "application/jsonl"] and job["batches"][0]["input_file_id"] == "file-1"
+    assert client.files_sent["file-1"]["part_size"] == Q.UPLOAD_PART and said[0].startswith(
+        "Uploading part 1 (2 clips,"
+    )
+    client.upload_error = RuntimeError("Connection error.")
+    job = Q.submit(reader, [_task("n3", 34.0, 39.0)], st)
+    assert job["batches"] == [] and job["done"] and len(client.batches_made) == 1
+    assert "did not take part 1 (Connection error.)" in job["notes"][0] and "nothing is charged" in job["notes"][0]
+    assert Q.in_flight(77) == {"n1", "n2"}  # the clip that did not go up is not waiting for an answer
 
 
 def test_a_part_openai_does_not_take_stops_the_sending_and_keeps_what_went(data_dir, video):
@@ -414,7 +439,7 @@ def test_the_command_sends_a_batch_and_saves_its_answers_the_next_time(data_dir,
     assert cli.main(args) == 0
     out = capsys.readouterr().out
     assert "2 clips (8 s of video)" in out and "sent to OpenAI's Batch API" in out and "Sent 2 clips" in out
-    assert len(client.uploads["file-1"]["lines"]) == 2 and Q.in_flight(77) == {"e1", "e2"}
+    assert len(client.files_sent["file-1"]["lines"]) == 2 and Q.in_flight(77) == {"e1", "e2"}
     client.status = {"batch-1": SimpleNamespace(status="validating", request_counts=SimpleNamespace(completed=0))}
     assert cli.main(args) == 0  # nothing has come yet: nothing is sent twice
     out = capsys.readouterr().out
@@ -450,7 +475,7 @@ def test_one_team_can_be_read_alone(data_dir, video, monkeypatch, capsys):
     monkeypatch.setattr(G, "make_client", lambda st: client)
     monkeypatch.setattr("pap.io.load.load_match", lambda match_id, tracking=False: Match())
     assert cli.main(["gpt-systems", "77", "--batch", "--yes", "--video", str(video), "--team", "argentina"]) == 0
-    assert [ln["custom_id"] for ln in client.uploads["file-1"]["lines"]] == ["a1"]
+    assert [ln["custom_id"] for ln in client.files_sent["file-1"]["lines"]] == ["a1"]
     assert cli.main(["gpt-systems", "77", "--batch", "--yes", "--video", str(video), "--team", "Brazil"]) == 1
     assert "no single team of this match is called 'Brazil' (teams: Spain, Argentina)" in capsys.readouterr().out
 

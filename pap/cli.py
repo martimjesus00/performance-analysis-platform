@@ -541,7 +541,13 @@ def cmd_gpt_systems(args) -> int:
                 print("Nothing read." if not args.batch else "Nothing sent.")
                 return 0
             if args.batch:
-                job = Q.submit(reader, tasks, st, lambda i: print(f"Preparing clip {i} of {len(tasks)}", end="\r"))
+                job = Q.submit(
+                    reader,
+                    tasks,
+                    st,
+                    lambda i: print(f"Preparing clip {i} of {len(tasks)}", end="\r", flush=True),
+                    lambda message: print("\r" + message.ljust(30), flush=True),
+                )
                 sent = sum(len(b["clip_ids"]) for b in job["batches"])
                 print()
                 for note in job["notes"]:
@@ -573,7 +579,10 @@ def cmd_gpt_systems(args) -> int:
     versions = G.evaluate_versions(G.results_path(args.match_id), labels)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps({**rep, "by_prompt": versions}, indent=1), encoding="utf-8")
-    print("\n".join(_gpt_report_lines(rep)))
+    if len(labels):
+        print("\n".join(_gpt_report_lines(rep)))
+    else:
+        print("No clip of this match is labelled, so there is nothing to score the readings against.")
     if len(versions) > 1:
         print(
             "By prompt version: "
