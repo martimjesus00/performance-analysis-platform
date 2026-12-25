@@ -70,7 +70,7 @@ QUICK_VERSION = (
     ).hexdigest()[:8]
 )
 FINISHED = ("completed", "failed", "expired", "cancelled")  # Batch API states that will not change
-UPLOAD_PART = 8 * 1024 * 1024  # a batch file goes up in parts of this size, each retried on its own
+MB = 1024 * 1024
 JSONL_TYPES = ("text/jsonl", "application/jsonl")  # MIME types tried for a batch file, in this order
 
 
@@ -356,7 +356,17 @@ def _message(err) -> str:
     string), key masked."""
     if err is None:
         return ""
-    if isinstance(err, (str, Exception)):
+    if isinstance(err, Exception):  # with what caused it, e.g. "Connection error. (Server disconnected ...)"
+        text, cause, seen = str(err), err.__cause__ or err.__context__, {id(err)}
+        deepest = ""
+        while cause is not None and id(cause) not in seen:
+            seen.add(id(cause))
+            deepest = str(cause) or type(cause).__name__
+            cause = cause.__cause__ or cause.__context__
+        if deepest and deepest not in text:
+            text = f"{text} ({deepest})"
+        return G.safe(text)[:300]
+    if isinstance(err, str):
         return G.safe(err)[:300]
     inner = G._get(err, "error")
     msg = G._get(err, "message") or G._get(inner, "message")
@@ -364,13 +374,14 @@ def _message(err) -> str:
     return G.safe(" ".join(str(x) for x in (code, msg) if x) or str(err))[:300]
 
 
-def upload(client, path: Path) -> str:
-    """Send a batch file to OpenAI through the Uploads API, in parts of a few MB (one large request
-    breaks easily on a home connection), and return the id of the file it makes."""
+def upload(client, path: Path, part_size: int) -> str:
+    """Send a batch file to OpenAI through the Uploads API in parts of `part_size` bytes, each
+    retried on its own (on a slow connection OpenAI drops a request that takes too long to send), and
+    return the id of the file it makes."""
     last: Optional[Exception] = None
     for mime in JSONL_TYPES:
         try:
-            up = client.uploads.upload_file_chunked(file=path, mime_type=mime, purpose="batch", part_size=UPLOAD_PART)
+            up = client.uploads.upload_file_chunked(file=path, mime_type=mime, purpose="batch", part_size=part_size)
         except Exception as e:  # noqa: BLE001 (a MIME type the API refuses: try the next; anything else stops)
             if getattr(e, "status_code", None) == 400 and "mime" in str(e).lower():
                 last = e
@@ -423,7 +434,7 @@ def submit(
             mb = part_path.stat().st_size / 1024 / 1024
             say(f"Uploading part {len(job['batches']) + 1} ({len(ids)} clips, {mb:.0f} MB) to OpenAI...")
         try:
-            fid = upload(client, part_path)
+            fid = upload(client, part_path, int(float(st["upload_part_mb"]) * MB))
             b = client.batches.create(
                 input_file_id=fid,
                 endpoint="/v1/responses",

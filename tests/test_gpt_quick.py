@@ -317,13 +317,18 @@ def test_a_batch_file_goes_up_in_parts_and_a_failed_upload_sends_nothing(data_di
     client.refuse_mime = "text/jsonl"  # the first MIME type refused: the second is tried
     job = Q.submit(reader, [_task("n1", 24.0, 30.0), _task("n2", 30.0, 36.0)], st, None, said.append)
     assert client.mime_types == ["text/jsonl", "application/jsonl"] and job["batches"][0]["input_file_id"] == "file-1"
-    assert client.files_sent["file-1"]["part_size"] == Q.UPLOAD_PART and said[0].startswith(
-        "Uploading part 1 (2 clips,"
-    )
-    client.upload_error = RuntimeError("Connection error.")
+    assert client.files_sent["file-1"]["part_size"] == 1024 * 1024  # gpt.upload_part_mb
+    assert said[0].startswith("Uploading part 1 (2 clips,")
+    try:
+        raise RuntimeError("Server disconnected without sending a response.")
+    except RuntimeError as cause:
+        error = RuntimeError("Connection error.")
+        error.__cause__ = cause
+    client.upload_error = error
     job = Q.submit(reader, [_task("n3", 34.0, 39.0)], st)
     assert job["batches"] == [] and job["done"] and len(client.batches_made) == 1
-    assert "did not take part 1 (Connection error.)" in job["notes"][0] and "nothing is charged" in job["notes"][0]
+    assert "(Connection error. (Server disconnected without sending a response.))" in job["notes"][0]
+    assert "nothing is charged" in job["notes"][0]
     assert Q.in_flight(77) == {"n1", "n2"}  # the clip that did not go up is not waiting for an answer
 
 

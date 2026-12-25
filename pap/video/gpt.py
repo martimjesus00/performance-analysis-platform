@@ -176,6 +176,7 @@ def settings() -> Dict:
         "batch_discount": config.get("gpt", "batch_discount"),
         "batch_max_mb": config.get("gpt", "batch_max_mb"),
         "cache_ttl": config.get("gpt", "cache_ttl"),
+        "upload_part_mb": config.get("gpt", "upload_part_mb"),
         "price_input_per_m": config.get("gpt", "price_input_per_m"),
         "price_cached_input_per_m": config.get("gpt", "price_cached_input_per_m"),
         "price_cache_write_30m_per_m": config.get("gpt", "price_cache_write_30m_per_m"),

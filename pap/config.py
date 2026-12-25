@@ -163,6 +163,7 @@ SCHEMA: Dict[str, Dict[str, Tuple[tuple, str]]] = {
         "batch_discount": (NUM, "price factor of the Batch API (0.5: half price), for the cost estimates"),
         "batch_max_mb": (NUM, "a batch input file stays under this size (MB; the Batch API takes up to 200)"),
         "cache_ttl": (str, "lifetime of the cached instructions and examples of a quick reading: 30m or 12h"),
+        "upload_part_mb": (NUM, "a batch file goes up in parts of this size (MB), each retried on its own"),
         "price_input_per_m": (NUM, "USD per million input tokens (cost estimate only)"),
         "price_cached_input_per_m": (NUM, "USD per million cached input tokens (cost estimate only)"),
         "price_cache_write_30m_per_m": (
@@ -259,11 +260,12 @@ CHECKS = [
             and 0 < st["gpt"]["batch_discount"] <= 1
             and 1 <= st["gpt"]["batch_max_mb"] <= 200
             and st["gpt"]["cache_ttl"] in ("30m", "12h")
+            and 0.25 <= st["gpt"]["upload_part_mb"] <= 64
             and st["gpt"]["price_cache_write_30m_per_m"] >= 0
             and st["gpt"]["price_cache_write_12h_per_m"] >= 0
         ),
         "must be quick or agent (with quick_frames at least 2, quick_example_frames at least 1, batch_discount in (0, 1], "
-        "batch_max_mb between 1 and 200, cache_ttl 30m or 12h and cache-write prices not negative)",
+        "batch_max_mb between 1 and 200, cache_ttl 30m or 12h, upload_part_mb between 0.25 and 64 and cache-write prices not negative)",
     ),
     (
         "channels",
