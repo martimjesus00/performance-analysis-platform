@@ -215,7 +215,8 @@ def test_one_request_has_the_rules_the_examples_and_the_clips_frames(data_dir, v
     assert all(c["image_url"].startswith("data:image/jpeg;base64,") for c in content[clip_text + 2 :: 2])
     assert row["error"] == "" and row["prompt"] == Q.QUICK_VERSION and row["turns"] == 1 and row["frames_read"] == 4
     assert row["system"] == "325" and json.loads(row["structures"])[1]["system"] == "235"
-    assert row["examples"] == "e1;e2;u1" and row["cached_tokens"] == 8000
+    assert row["examples"] == "e1;e2;u1" and row["cached_tokens"] == 8000 and row["cache_write_tokens"] == 0
+    assert req["prompt_cache_options"]["mode"] == "explicit" and "prompt_cache_breakpoint" in content[6]
     assert row["cost_usd"] == round((12000 * 8 + 8000 * 0.4 + 1500 * 40) / 1e6, 4)
     rec = row["drawing"]
     assert rec["frame_clip_s"] == 2.4 and rec["version"] == Q.QUICK_VERSION and rec["cost_usd"] == 0.0
@@ -330,20 +331,74 @@ def test_a_clip_whose_frames_cannot_be_cut_is_kept_as_failed_and_the_others_go(d
     assert list(failed["clip_id"]) == ["n2"] and "ffmpeg could not cut" in failed.iloc[0]["error"]
 
 
-def test_quick_estimates_come_from_tokens_and_halve_in_batches():
+def test_quick_estimates_count_the_cache_and_halve_in_batches():
     rough = Q.estimate(10, ST, 3)
-    assert "rough" in rough["basis"] and Q.estimate(10, ST, 3, batch=True)["per_clip"] == pytest.approx(
-        rough["per_clip"] / 2, abs=0.001
-    )
+    assert "rough" in rough["basis"] and rough["per_clip"] < rough["per_clip_max"]
+    batch = Q.estimate(10, ST, 3, batch=True)
+    assert batch["per_clip"] == pytest.approx(rough["per_clip"] / 2, abs=0.001)
+    no_examples = Q.estimate(10, ST, 0)
+    assert no_examples["per_clip"] == no_examples["per_clip_max"]  # nothing to cache
     measured = pd.DataFrame(
-        {"input_tokens": [20000, 20000], "cached_tokens": [8000, 8000], "output_tokens": [1500, 1500]}
+        {
+            "input_tokens": [20000] * 2,
+            "cached_tokens": [8000] * 2,
+            "cache_write_tokens": [0] * 2,
+            "output_tokens": [1500] * 2,
+        }
     )
     sync = Q.estimate(10, ST, 3, measured)
     assert (
         sync["per_clip"] == round((12000 * 8 + 8000 * 0.4 + 1500 * 40) / 1e6, 3) and "2 earlier quick" in sync["basis"]
     )
-    batch = Q.estimate(10, ST, 3, measured, batch=True)  # every input token at the full price, then halved
-    assert batch["per_clip"] == round((20000 * 8 + 1500 * 40) / 1e6 / 2, 3) and "Batch API" in batch["basis"]
+    assert sync["per_clip_max"] == round(
+        (12000 * 8 + 8000 * 10 + 1500 * 40) / 1e6, 3
+    )  # the shared part written each time
+    half = Q.estimate(10, ST, 3, measured, batch=True)
+    assert half["per_clip"] == round(sync["per_clip"] / 2, 3) and "Batch API" in half["basis"]
+
+
+def test_the_shared_part_ends_with_a_cache_breakpoint_and_the_clips_frames_are_not_cached(data_dir, video):
+    from openai.types.responses import ResponseInputItemParam
+    from pydantic import TypeAdapter
+
+    labels_file = data_dir / "labels" / "77_systems.csv"
+    _labels(labels_file)
+    reader = G.Reader(Match(), video=video, client=Client(), st=ST, labels_file=labels_file)
+    task = _task()
+    times, frames, size = Q.frames_for(video, task, ST)
+    examples, _ = reader.example_items(task.clip_id, n_frames=1)
+    req = Q.body(task, times, frames, size, examples, ST)
+    TypeAdapter(ResponseInputItemParam).validate_python(req["input"][0])
+    content = req["input"][0]["content"]
+    marked = [i for i, c in enumerate(content) if "prompt_cache_breakpoint" in c]
+    assert marked == [len(examples)] and content[len(examples)]["prompt_cache_breakpoint"] == {"mode": "explicit"}
+    assert content[len(examples) + 1]["text"].startswith("The clip to read")  # the clip comes after the breakpoint
+    assert req["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}  # no implicit write of the clip's frames
+    other = Q.body(_task("new2", 30.0, 36.0), times, frames, size, reader.example_items("new2", n_frames=1)[0], ST)
+    assert req["prompt_cache_key"] == other["prompt_cache_key"] and req["prompt_cache_key"].startswith("pap-")
+    assert not any("prompt_cache_breakpoint" in c for c in examples)  # the reader's own items are left as they were
+    alone = Q.body(task, times, frames, size, [], {**ST, "cache_ttl": "12h"})
+    assert "prompt_cache_key" not in alone and not any(
+        "prompt_cache_breakpoint" in c for c in alone["input"][0]["content"]
+    )
+    assert alone["prompt_cache_options"] == {"mode": "explicit", "ttl": "12h"}  # explicit without breakpoints: no cache
+
+
+def test_cache_writes_are_billed_at_their_own_price():
+    usage = G.Usage()
+    usage.add(
+        {
+            "input_tokens": 20000,
+            "output_tokens": 1000,
+            "input_tokens_details": {
+                "cached_tokens": 0,
+                "cache_write_tokens": 10000,
+                "cache_write_tokens_details": {"ttl_12h_tokens": 4000, "ttl_30m_tokens": 6000},
+            },
+        }
+    )
+    assert usage.written == 10000 and usage.written_12h == 4000
+    assert usage.cost(ST) == pytest.approx((10000 * 8 + 6000 * 10 + 4000 * 20 + 1000 * 40) / 1e6)
 
 
 def test_the_command_sends_a_batch_and_saves_its_answers_the_next_time(data_dir, video, monkeypatch, capsys):
@@ -372,6 +427,32 @@ def test_the_command_sends_a_batch_and_saves_its_answers_the_next_time(data_dir,
     assert "yours 2-3-2-3 ✗" in out and "part 1 of 1: completed, 2 answers saved" in out
     assert "Nothing to read" in out and "GPT right in 1 of 2 (50%) labelled clips" in out
     assert client.deleted == ["file-1"] and client.requests == []  # no synchronous request was made
+
+
+def test_one_team_can_be_read_alone(data_dir, video, monkeypatch, capsys):
+    from pap import cli
+
+    labels_file = data_dir / "labels" / "77_systems.csv"
+    _labels(labels_file)
+    row = {
+        "clip_id": "a1",
+        "match_id": 77,
+        "team_id": ARGENTINA,
+        "phase": "offensive",
+        "moment": "build_up",
+        "start_video_s": 26.0,
+        "end_video_s": 30.0,
+        "suggested": "325",
+    }
+    L.save_label(labels_file, row, "2323")
+    client = Client()
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(G, "make_client", lambda st: client)
+    monkeypatch.setattr("pap.io.load.load_match", lambda match_id, tracking=False: Match())
+    assert cli.main(["gpt-systems", "77", "--batch", "--yes", "--video", str(video), "--team", "argentina"]) == 0
+    assert [ln["custom_id"] for ln in client.uploads["file-1"]["lines"]] == ["a1"]
+    assert cli.main(["gpt-systems", "77", "--batch", "--yes", "--video", str(video), "--team", "Brazil"]) == 1
+    assert "no single team of this match is called 'Brazil' (teams: Spain, Argentina)" in capsys.readouterr().out
 
 
 def test_the_batch_needs_the_quick_mode(capsys):

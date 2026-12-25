@@ -136,6 +136,7 @@ COLUMNS = [
     "structures",
     "inferred_players",
     "examples",
+    "cache_write_tokens",
 ]
 
 
@@ -174,8 +175,11 @@ def settings() -> Dict:
         "quick_example_frames": config.get("gpt", "quick_example_frames"),
         "batch_discount": config.get("gpt", "batch_discount"),
         "batch_max_mb": config.get("gpt", "batch_max_mb"),
+        "cache_ttl": config.get("gpt", "cache_ttl"),
         "price_input_per_m": config.get("gpt", "price_input_per_m"),
         "price_cached_input_per_m": config.get("gpt", "price_cached_input_per_m"),
+        "price_cache_write_30m_per_m": config.get("gpt", "price_cache_write_30m_per_m"),
+        "price_cache_write_12h_per_m": config.get("gpt", "price_cache_write_12h_per_m"),
         "price_output_per_m": config.get("gpt", "price_output_per_m"),
         "frame_tokens_per_megapixel": config.get("gpt", "frame_tokens_per_megapixel"),
     }
@@ -325,25 +329,34 @@ def answer_call(call, video: ClipVideo) -> Dict:
 
 
 class Usage:
-    """Tokens over the requests of one reading (each request bills its whole input)."""
+    """Tokens over the requests of one reading (each request bills its whole input). Input tokens are
+    billed once each: read from the prompt cache, written to it (30-minute or 12-hour lifetime) or
+    neither."""
 
     def __init__(self):
         self.input = self.cached = self.output = self.reasoning = 0
+        self.written = self.written_12h = 0
 
     def add(self, usage) -> None:
         if usage is None:
             return
+        details = _get(usage, "input_tokens_details")
         self.input += int(_get(usage, "input_tokens", 0) or 0)
         self.output += int(_get(usage, "output_tokens", 0) or 0)
-        self.cached += int(_get(_get(usage, "input_tokens_details"), "cached_tokens", 0) or 0)
+        self.cached += int(_get(details, "cached_tokens", 0) or 0)
+        self.written += int(_get(details, "cache_write_tokens", 0) or 0)
+        self.written_12h += int(_get(_get(details, "cache_write_tokens_details"), "ttl_12h_tokens", 0) or 0)
         self.reasoning += int(_get(_get(usage, "output_tokens_details"), "reasoning_tokens", 0) or 0)
 
     def cost(self, st: Dict) -> float:
         per_m = 1e6
-        fresh = max(0, self.input - self.cached)
+        written_12h = min(self.written_12h, self.written)
+        fresh = max(0, self.input - self.cached - self.written)
         return (
             fresh * st["price_input_per_m"]
             + self.cached * st["price_cached_input_per_m"]
+            + (self.written - written_12h) * st["price_cache_write_30m_per_m"]
+            + written_12h * st["price_cache_write_12h_per_m"]
             + self.output * st["price_output_per_m"]
         ) / per_m
 
@@ -455,6 +468,7 @@ def read_clip(
         "turns": turns,
         "input_tokens": usage.input,
         "cached_tokens": usage.cached,
+        "cache_write_tokens": usage.written,
         "output_tokens": usage.output,
         "reasoning_tokens": usage.reasoning,
         "cost_usd": round(usage.cost(st), 4),

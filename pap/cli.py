@@ -386,6 +386,18 @@ def _reading_line(md, label_of: dict, head: str, row: dict) -> str:
     )
 
 
+def _team_id(md, text: str):
+    """The id of the match's team named (or numbered) `text`; None when it is no team or more than one."""
+    ids = [int(t) for t in md.teams]
+    text = str(text).strip()
+    if text.isdigit() and int(text) in ids:
+        return int(text)
+    low = text.lower()
+    exact = [t for t in ids if md.team_name(t).lower() == low]
+    part = [t for t in ids if low in md.team_name(t).lower()]
+    return exact[0] if exact else part[0] if len(part) == 1 else None
+
+
 def cmd_gpt_systems(args) -> int:
     """GPT reads the system of clips from the video (labelled clips by default) and the readings are
     compared with the analyst's labels and with the tracking suggestion. In quick mode (the default)
@@ -421,6 +433,13 @@ def cmd_gpt_systems(args) -> int:
         if why:
             print(f"STOPPED: {why}")
             return 1
+        team_id = None
+        if args.team:
+            team_id = _team_id(md, args.team)
+            if team_id is None:
+                names = ", ".join(md.team_name(int(t)) for t in md.teams)
+                print(f"STOPPED: no single team of this match is called {args.team!r} (teams: {names}).")
+                return 1
         label_of = {r["clip_id"]: r.get("label") for r in labels.to_dict("records")}
         if args.batch:  # first save the answers of batches sent before
             for path in Q.pending(md.match_id):
@@ -432,12 +451,15 @@ def cmd_gpt_systems(args) -> int:
             from pap.analysis.clips import match_clips, review_sample
 
             clips = match_clips(md)
+            if team_id is not None:  # one team only, e.g. the next opponent
+                clips = clips[clips["team_id"].astype(int) == team_id].reset_index(drop=True)
             share = config.get("clips", "review_max_estimated_share")
             hard = clips["estimated_share"] > share
             if args.sample:  # the review page's sampler: teams and moments in equal shares, readable clips only
                 clips = review_sample(clips, args.sample, seed=md.match_id)
+                over = "teams and moments" if team_id is None else f"the moments of {md.team_name(team_id)}"
                 print(
-                    f"A sample of {len(clips)} clips over teams and moments, leaving out the {int(hard.sum())} where "
+                    f"A sample of {len(clips)} clips over {over}, leaving out the {int(hard.sum())} where "
                     f"more than {share:.0%} of the positions are estimated off camera."
                 )
             elif not args.no_skip and hard.any():
@@ -449,6 +471,8 @@ def cmd_gpt_systems(args) -> int:
             rows = clips.to_dict("records")
         else:
             rows = labels.to_dict("records")
+            if team_id is not None:
+                rows = [r for r in rows if int(r["team_id"]) == team_id]
         if args.clip:
             rows = [r for r in rows if r["clip_id"] in set(args.clip)]
         done = G.load_readings(reader.path)
@@ -466,18 +490,18 @@ def cmd_gpt_systems(args) -> int:
             if quick:
                 est = Q.estimate(len(tasks), st, n_ex, same if len(same) else None, batch=args.batch)
                 how = "sent to OpenAI's Batch API" if args.batch else "one request per clip"
+                worst = (
+                    f"; up to ${est['total_max']:.2f} if OpenAI never reuses the cached instructions and examples"
+                    if est["per_clip_max"] > est["per_clip"]
+                    else ""
+                )
                 print(
                     f"{len(tasks)} clips ({seconds:.0f} s of video) for {st['model']}, {st['reasoning_effort']} effort, "
                     f"{how} with {st['quick_frames']} frames, reading and drawing together: about ${est['total']:.2f} "
-                    f"(${est['per_clip']:.2f} a clip; {est['basis']})."
+                    f"(${est['per_clip']:.2f} a clip{worst}; {est['basis']})."
                 )
                 if args.batch:
                     print("The answers come within 24 hours; run this same command again to save them.")
-                elif not len(same):
-                    print(
-                        "The instructions and examples are the same for every clip: OpenAI may bill them at its cached "
-                        "price after the first requests, so the cost can come out lower."
-                    )
             elif len(same):
                 est = G.estimate(len(tasks), seconds, st, same["cost_usd"])
             else:  # from the latest earlier prompt with this model, plus what it did not have
@@ -745,6 +769,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument(
         "--sample", type=int, help="read a sample of this many clips over teams and moments (from all clips)"
     )
+    g.add_argument("--team", help="only this team's clips (name or id), e.g. the next opponent")
     g.add_argument(
         "--no-skip", action="store_true", help="with --clips all, also read clips where most positions are off camera"
     )

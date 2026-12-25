@@ -103,7 +103,12 @@ def body(
     task: G.ClipTask, times: List[float], frames: List[bytes], size: Tuple[int, int], examples: List[Dict], st: Dict
 ) -> Dict:
     """The Responses API request of one clip (a synchronous call, or the body of a Batch API line).
-    The instructions and the examples go first: the part every clip of a run shares."""
+
+    The instructions and the examples go first: the part every clip of a run shares. A prompt-cache
+    breakpoint ends it (`gpt.cache_ttl`), so that OpenAI writes it to its cache once and bills it at
+    the cached price in the requests that follow; the request is in explicit mode, so the clip's own
+    frames, which no other request repeats, are billed as plain input and never written. Without
+    examples nothing is cached. The model sees the same input either way."""
     choices = G.structures(task.n_players)
     moment, rule = G.MOMENT_RULES.get(task.moment, (task.moment.replace("_", "-"), "organised attack"))
     direction = (
@@ -124,7 +129,11 @@ def body(
         height=size[1],
         choices=", ".join(choices),
     )
-    content = ([{"type": "input_text", "text": G.EXAMPLES_INTRO}] + list(examples)) if examples else []
+    content: List[Dict] = []
+    if examples:
+        shared = [dict(x) for x in examples]
+        shared[-1]["prompt_cache_breakpoint"] = {"mode": "explicit"}  # the end of the shared part
+        content = [{"type": "input_text", "text": G.EXAMPLES_INTRO}] + shared
     content.append({"type": "input_text", "text": text})
     for i, (t, f) in enumerate(zip(times, frames), 1):
         content.append({"type": "input_text", "text": f"Frame {i} ({t:g} s):"})
@@ -143,7 +152,17 @@ def body(
         "reasoning": {"effort": st["reasoning_effort"]},
         "max_output_tokens": int(st["max_output_tokens"]),
         "store": False,
+        "prompt_cache_options": {"mode": "explicit", "ttl": st["cache_ttl"]},
+        **({"prompt_cache_key": cache_key(examples, choices, st)} if examples else {}),
     }
+
+
+def cache_key(examples: List[Dict], choices: List[str], st: Dict) -> str:
+    """The same key for every request that shares the instructions and examples, so that OpenAI
+    routes them to where that part is cached."""
+    texts = [x.get("text", "") for x in examples if x.get("type") == "input_text"]
+    raw = "\n".join([QUICK_VERSION, st["model"], str(st["grid_step_px"]), ",".join(choices)] + texts)
+    return "pap-" + hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
 def output_text(resp) -> str:
@@ -207,6 +226,7 @@ def finish(
         "turns": 1,
         "input_tokens": usage.input,
         "cached_tokens": usage.cached,
+        "cache_write_tokens": usage.written,
         "output_tokens": usage.output,
         "reasoning_tokens": usage.reasoning,
         "cost_usd": round(usage.cost(st) * price_factor, 4),
@@ -558,33 +578,45 @@ def collect(reader, path: Path, st: Dict, progress: Optional[Callable[[Dict], No
 def estimate(
     n_clips: int, st: Dict, n_examples: int, measured: Optional[pd.DataFrame] = None, batch: bool = False
 ) -> Dict:
-    """Expected cost of `n_clips` quick readings: from the tokens of earlier quick readings when
-    there are some, else from the frames at their size, the examples and an answer allowance.
-    Batch estimates take the Batch API's price factor and count every input token at the full
-    price (whether batches get the cached price is not known); synchronous estimates from earlier
-    readings keep their cached share, and rough ones count nothing as cached."""
+    """Expected cost of `n_clips` quick readings, and the most they cost if OpenAI never reuses the
+    cached instructions and examples (each request then writes them again). From the tokens of
+    earlier quick readings when there are some, else from the frames at their size, the examples
+    and an answer allowance; batches at the Batch API's price factor."""
     factor = float(st["batch_discount"]) if batch else 1.0
     pin, pcached, pout = st["price_input_per_m"], st["price_cached_input_per_m"], st["price_output_per_m"]
+    pwrite = st["price_cache_write_12h_per_m"] if st["cache_ttl"] == "12h" else st["price_cache_write_30m_per_m"]
     m = measured if measured is not None else pd.DataFrame()
 
     def mean(col: str) -> Optional[float]:
-        s = pd.to_numeric(m[col], errors="coerce").dropna() if col in m else pd.Series(dtype=float)
-        return float(s.mean()) if len(s) else None
+        v = pd.to_numeric(m[col], errors="coerce").dropna() if col in m else pd.Series(dtype=float)
+        return float(v.mean()) if len(v) else None
 
     tin, tout = mean("input_tokens"), mean("output_tokens")
-    if tin is not None and tout is not None:
-        tcached = 0.0 if batch else (mean("cached_tokens") or 0.0)
-        per = ((tin - tcached) * pin + tcached * pcached + tout * pout) / 1e6 * factor
+    if tin is not None and tout is not None:  # as those readings were billed: cache reads and writes included
+        cached, written = mean("cached_tokens") or 0.0, mean("cache_write_tokens") or 0.0
+        fresh, once = max(0.0, tin - cached - written), 0.0
+        per = (fresh * pin + cached * pcached + written * pwrite + tout * pout) / 1e6 * factor
+        worst = (fresh * pin + (cached + written) * pwrite + tout * pout) / 1e6 * factor
         basis = f"tokens of {len(m)} earlier quick readings"
     else:
-        tin = (
-            int(st["quick_frames"]) * G.frame_tokens_at(int(st["draw_width"]), st)
-            + n_examples * int(st["quick_example_frames"]) * G.frame_tokens_at(int(st["frame_max_width"]), st)
-            + 2500  # instructions, texts and labels
-        )
+        fresh = (
+            int(st["quick_frames"]) * G.frame_tokens_at(int(st["draw_width"]), st) + 700
+        )  # the clip's frames and text
+        shared = 1800.0  # instructions, answer format and the examples' texts
+        shared += n_examples * int(st["quick_example_frames"]) * G.frame_tokens_at(int(st["frame_max_width"]), st)
+        if not n_examples:  # nothing is cached without examples
+            fresh, shared = fresh + shared, 0.0
         tout = float(st["max_output_tokens"]) / 8  # reasoning, the structures and the drawing's points
-        per = (tin * pin + tout * pout) / 1e6 * factor
-        basis = "frames and examples at the full price (rough)"
+        once = shared * pwrite / 1e6 * factor  # the first request writes the shared part
+        per = (fresh * pin + shared * pcached + tout * pout) / 1e6 * factor
+        worst = (fresh * pin + shared * pwrite + tout * pout) / 1e6 * factor
+        basis = "frames and examples at their size (rough)"
     if batch:
         basis += f"; Batch API at {factor:g} of the price"
-    return {"per_clip": round(per, 3), "total": round(per * n_clips, 2), "basis": basis}
+    return {
+        "per_clip": round(per, 3),
+        "total": round(per * n_clips + once, 2),
+        "per_clip_max": round(worst, 3),
+        "total_max": round(worst * n_clips, 2),
+        "basis": basis,
+    }

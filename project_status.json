@@ -105,7 +105,7 @@
       "phase": 1
     },
     "gpt_reading": {
-      "status": "implemented; readings justified by drawings of their lines (22 drawn on the final, the chosen frame shows the reading in all 22, owner satisfied); quick mode (reading and drawing in one request, the default) and Batch API (--batch) implemented and tested offline, not yet run on the API; next: the owner's verdict on each drawing",
+      "status": "implemented; readings justified by drawings of their lines (22 drawn on the final, the chosen frame shows the reading in all 22, owner satisfied); quick mode (reading and drawing in one request, the default), Batch API (--batch), prompt cache for the shared instructions and examples, and one-team reading (--team) implemented and tested offline, not yet run on the API; next: the owner's verdict on each drawing",
       "evidence": "tests/test_gpt_video.py, tests/test_gpt_draw.py, tests/test_gpt_quick.py (fake OpenAI clients with the SDK's own items and Batch API files; frames from ffmpeg)",
       "phase": 1
     }
@@ -140,6 +140,6 @@
     "D-017": "the match cut into the moments of the game (parts): timeline + page, events alone or with tracking; private manifests for club matches",
     "D-018": "a penalty without a Wyscout possession (straight out of play) is a pseudo-possession of the kicking team, like a lone goal kick",
     "D-019": "matchcut: the match cut published as a tool of its own (github.com/martimjesus00/matchcut); the platform keeps the same parts and stays the final tool",
-    "D-020": "GPT-6.3 Astra reads each clip's system from the video (client-side video_read, frame budget) with the owner's rules (off-screen players from context, own line only when clearly alone, both structures with their times) and his labelled clips as examples (other half only); first line by function (v3); blind relabelling page; each reading justified by a drawing of its lines on the clearest frame; compared with his labels and the tracking suggestion; quick mode (default): 8 frames chosen evenly, reading and drawing in one request; Batch API at half price (--batch); clips mostly off camera skipped; samples (--sample); key only in .env"
+    "D-020": "GPT-6.3 Astra reads each clip's system from the video (client-side video_read, frame budget) with the owner's rules (off-screen players from context, own line only when clearly alone, both structures with their times) and his labelled clips as examples (other half only); first line by function (v3); blind relabelling page; each reading justified by a drawing of its lines on the clearest frame; compared with his labels and the tracking suggestion; quick mode (default): 8 frames chosen evenly, reading and drawing in one request; Batch API at half price (--batch); shared instructions and examples cached (explicit breakpoint); one team (--team); clips mostly off camera skipped; samples (--sample); key only in .env"
   }
 }

@@ -326,6 +326,7 @@ def draw_reading(client, video_path: Path, task: G.ClipTask, row: Dict, st: Dict
         "reading_prompt": row.get("prompt", ""),
         "input_tokens": usage.input,
         "cached_tokens": usage.cached,
+        "cache_write_tokens": usage.written,
         "output_tokens": usage.output,
         "cost_usd": round(usage.cost(st), 4),
         "seconds": round(time.time() - t0, 1),
